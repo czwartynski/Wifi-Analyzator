@@ -116,3 +116,5 @@ td .alert{display:table;margin:3px 0 0}
 dialog .checks{display:block;margin:0;max-height:190px;overflow:auto}dialog .checks label{display:flex;gap:8px;align-items:baseline;padding:4px 0;overflow-wrap:anywhere}dialog .checks input{width:auto;margin:0;flex:none}
 #rep .row{position:sticky;bottom:-20px;background:var(--bg);padding:12px 0;margin-bottom:-12px}#repMsg:empty{display:none}
 .find{padding:10px 14px;border-radius:6px;background:var(--panel);margin:0 0 8px}.find.high{background:var(--err-bg);color:var(--err-ink)}.find.medium{background:var(--warn-bg)}.find p{margin:4px 0;overflow-wrap:anywhere}.find button{margin-top:6px}#routerMsg:empty{display:none}
+.grade{display:flex;gap:16px;align-items:flex-start}.grade>b{flex:none;width:72px;height:72px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:44px;color:#fff;background:#595959}
+.grade>.gA,.grade>.gB{background:#1757ac}.grade>.gC,.grade>.gD{background:#8a5a00}.grade>.gE,.grade>.gF{background:#b42323}.grade>div{min-width:0;overflow-wrap:anywhere}.grade p{margin:2px 0 6px}.grade ol{margin:6px 0;padding-left:20px}.grade li{margin:4px 0}

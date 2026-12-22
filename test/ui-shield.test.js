@@ -31,6 +31,23 @@ test('ochrona połączenia i kontrola routera', async () => {
     // Zapamiętane po ponownym wczytaniu; powrót starego DNS nie alarmuje.
     await p.waitForTimeout(300); await p.reload(); await p.waitForSelector('tr.ap'); await p.click('[data-tab=alerts]');
     await p.waitForFunction(() => /nic podejrzanego/.test(document.querySelector('#shield').innerText));
+    // Ocena: wstępna przed sprawdzeniem, pełna po kliknięciu; trafia do raportu.
+    assert.match(await p.innerText('#grade'), /ocena wstępna D.*Nie sprawdzono: usługi routera, nieznane urządzenia/s);
+    // Lista urządzeń z innego routera się nie liczy.
+    await p.click('#gradeRun'); await p.waitForFunction(() => /Nie sprawdzono: nieznane urządzenia/.test(document.querySelector('#grade').innerText) && !document.querySelector('#gradeRun').disabled);
+    await answer(good); await p.click('#scan'); await p.click('[data-accept=router]'); await p.waitForFunction(() => !document.querySelector('#shield .find'));
+    await p.click('#gradeRun'); await p.waitForFunction(() => /: ocena F/.test(document.querySelector('#grade').innerText));
+    assert.match(await p.innerText('#grade'), /możliwa podróbka.*Telnet/s); assert.doesNotMatch(await p.innerText('#grade'), /Nie sprawdzono/);
+    assert.ok(await p.evaluate(() => { const s = document.querySelector('#tab-alerts'); return s.scrollWidth <= s.clientWidth; }));
+    await p.screenshot({ path: shots + '/ocena-telefon.png' });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1240, 800)); await p.waitForTimeout(300);
+    await p.evaluate(() => document.querySelector('#grade').scrollIntoView({ block: 'center' })); await p.waitForFunction(() => !document.querySelector('#gradeRun').disabled);
+    await p.screenshot({ path: shots + '/ocena.png' });
+    const pdf = path.join(dir, 'r.pdf');
+    await app.evaluate(({ dialog, shell }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }); shell.showItemInFolder = () => {}; }, pdf);
+    await p.click('[data-tab=list]'); await p.click('#report'); await p.click('#repAll'); await p.click('#repPdf');
+    await p.waitForFunction(() => !document.querySelector('#rep').open, null, { timeout: 20000 }); fs.copyFileSync(pdf, shots + '/raport-ocena.pdf');
+    await p.click('[data-tab=alerts]');
     // Brak danych (VPN) nie jest alarmem.
     await answer(null); await p.click('#scan'); await p.waitForFunction(() => /możliwe że działa VPN/.test(document.querySelector('#shield').innerText));
     assert.strictEqual(await p.locator('#shield .find').count(), 0);

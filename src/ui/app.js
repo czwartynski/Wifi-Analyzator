@@ -411,7 +411,7 @@
     const live = [...aps.values()].filter((a) => !isStale(a));
     return R.html({
       title: $('#repTitle').value.trim() || 'Raport sieci Wi-Fi', note: $('#repNote').value.trim(), date: new Date().toLocaleString('pl-PL'), demo: params.has('demo'),
-      networks: keys.map((k) => [k, repGroups.get(k)]), maps: pictures, mapsSkipped: skipped,
+      networks: keys.map((k) => [k, repGroups.get(k)]), grades: Object.fromEntries(keys.map((k) => { const l = repGroups.get(k), now = l.filter((a) => !a.lost); return [k, tools.gradeOf(l[0].ssid, now.length ? now : l)]; })), maps: pictures, mapsSkipped: skipped,
       test: $('#repTest').checked ? extra.test : null, devices: $('#repDev').checked ? extra.devices : null,
       channels: $('#repChan').checked ? C.BANDS.map((b) => {
         const best = C.channelLoad(live, b).sort((x, y) => x.mw - y.mw || x.channel - y.channel)[0], n = live.filter((a) => a.band === b).length;
@@ -436,7 +436,7 @@
   };
 
   const tools = window.initTools({
-    report: (a) => openReport(a),
+    report: (a) => openReport(a), isStale: (a) => isStale(a),
     core: C, watch: window.WifiWatch, bridge, aps, esc, plural, time, patch, ask, nameOf, linked, saveFile, scan, render, map, suffix,
     link: () => S.link, tab: () => S.tab, select: (m) => select(m), deviceInterval: 300000,
     visibility: (h) => { S.bg = h; if (!h) loop(); },

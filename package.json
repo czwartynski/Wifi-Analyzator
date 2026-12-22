@@ -1,6 +1,6 @@
 {
   "name": "wifi-analizator",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Skaner nadajników Wi-Fi: SSID, MAC, moc, częstotliwość",
   "main": "src/main.js",
   "scripts": {

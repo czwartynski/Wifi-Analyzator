@@ -94,29 +94,77 @@
   /* r: { ports: { nr: 'open' | 'closed' | 'silent' }, http: 'plain' | 'redirect' | null, upnp }; ap: nadajnik, z którym jest połączenie */
   function routerReport(r, ap) {
     const bad = [], ok = [], on = (p) => r.ports[p] === 'open';
-    const add = (level, title, fix) => bad.push({ level, title, fix });
+    const add = (cost, level, title, fix) => bad.push({ cost, level, title, fix });
     const answered = Object.values(r.ports).some((s) => s !== 'silent') || r.upnp;
     if (!answered) return { answered, bad, ok };
     const pass = (cond, text) => { if (cond) ok.push(text); };
-    if (on(23)) add('high', 'Telnet jest włączony', 'Wyłącz Telnet w ustawieniach routera. Przesyła hasło otwartym tekstem i jest częstym celem ataków.'); else pass(true, 'Telnet nie odpowiada');
-    if (r.http === 'plain') add('medium', 'Panel routera działa bez szyfrowania (HTTP)', on(443) || on(8443) ? 'Loguj się przez https:// i włącz w routerze wymuszanie HTTPS, jeśli ma taką opcję.' : 'Włącz HTTPS w routerze, jeśli ma taką opcję. Loguj się do panelu tylko z zaufanego urządzenia.');
+    if (on(23)) add(30, 'high', 'Telnet jest włączony', 'Wyłącz Telnet w ustawieniach routera. Przesyła hasło otwartym tekstem i jest częstym celem ataków.'); else pass(true, 'Telnet nie odpowiada');
+    if (r.http === 'plain') add(10, 'medium', 'Panel routera działa bez szyfrowania (HTTP)', on(443) || on(8443) ? 'Loguj się przez https:// i włącz w routerze wymuszanie HTTPS, jeśli ma taką opcję.' : 'Włącz HTTPS w routerze, jeśli ma taką opcję. Loguj się do panelu tylko z zaufanego urządzenia.');
     else pass(true, r.http === 'redirect' ? 'Panel przekierowuje na HTTPS' : 'Brak panelu bez szyfrowania');
-    if (r.upnp) add('medium', 'UPnP jest włączone', 'Wyłącz UPnP, jeśli nie potrzebują go gry lub konsola. Pozwala każdemu urządzeniu w sieci otworzyć dostęp z internetu.'); else pass(true, 'UPnP nie odpowiada');
-    if (on(21)) add('medium', 'Serwer plików FTP jest włączony', 'Wyłącz FTP albo udostępnianie dysku USB, jeśli z niego nie korzystasz. Hasło idzie otwartym tekstem.');
-    if (on(445) || on(139)) add('low', 'Router udostępnia pliki w sieci', 'Sprawdź, czy udostępniony dysk ma hasło, albo wyłącz udostępnianie.');
-    if (on(22)) add('low', 'SSH jest włączone', 'Wyłącz SSH, jeśli z niego nie korzystasz, albo ustaw mocne hasło.');
-    if (on(7547)) add('low', 'Zdalne zarządzanie dostawcy (TR-069) odpowiada', 'To zwykle usługa dostawcy internetu. Zapytaj go, czy jest potrzebna i czy nie jest dostępna z internetu.');
+    if (r.upnp) add(10, 'medium', 'UPnP jest włączone', 'Wyłącz UPnP, jeśli nie potrzebują go gry lub konsola. Pozwala każdemu urządzeniu w sieci otworzyć dostęp z internetu.'); else pass(true, 'UPnP nie odpowiada');
+    if (on(21)) add(10, 'medium', 'Serwer plików FTP jest włączony', 'Wyłącz FTP albo udostępnianie dysku USB, jeśli z niego nie korzystasz. Hasło idzie otwartym tekstem.');
+    if (on(445) || on(139)) add(5, 'low', 'Router udostępnia pliki w sieci', 'Sprawdź, czy udostępniony dysk ma hasło, albo wyłącz udostępnianie.');
+    if (on(22)) add(5, 'low', 'SSH jest włączone', 'Wyłącz SSH, jeśli z niego nie korzystasz, albo ustaw mocne hasło.');
+    if (on(7547)) add(5, 'low', 'Zdalne zarządzanie dostawcy (TR-069) odpowiada', 'To zwykle usługa dostawcy internetu. Zapytaj go, czy jest potrzebna i czy nie jest dostępna z internetu.');
     if (ap) {
       const g = grade(ap.rank);
-      if (g === 0 && /^Otwarta/.test(ap.security)) add('high', 'Sieć Wi-Fi nie ma hasła', 'Włącz WPA2 lub WPA3.');
-      else if (g === 1) add('high', 'Zabezpieczenie Wi-Fi jest przestarzałe: ' + ap.security, 'Ustaw WPA2 lub WPA3.');
+      if (g === 0 && /^Otwarta/.test(ap.security)) add(100, 'high', 'Sieć Wi-Fi nie ma hasła', 'Włącz WPA2 lub WPA3.');
+      else if (g === 1) add(55, 'high', 'Zabezpieczenie Wi-Fi jest przestarzałe: ' + ap.security, 'Ustaw WPA2 lub WPA3.');
       else pass(g === 2, 'Zabezpieczenie Wi-Fi: ' + ap.security);
-      if (ap.wps) add('medium', 'WPS jest włączone', 'Wyłącz WPS, jeśli z niego nie korzystasz, bo ułatwia ataki na hasło.');
+      if (ap.wps) add(15, 'medium', 'WPS jest włączone', 'Wyłącz WPS, jeśli z niego nie korzystasz, bo ułatwia ataki na hasło.');
     }
     const order = { high: 0, medium: 1, low: 2 };
     bad.sort((a, b) => order[a.level] - order[b.level]);
     return { answered, bad, ok };
   }
 
-  return { empty, checkLink, acceptLink, checkNet, acceptNet, routerReport, dnsName, isPrivate };
+  const letter = (score) => (score >= 90 ? 'A' : score >= 75 ? 'B' : score >= 50 ? 'C' : score >= 30 ? 'D' : score >= 15 ? 'E' : 'F');
+  /* Ocena jednej sieci od A do F.
+     list: nadajniki tej nazwy (z polami rank, alert, wps). Pozostałe dane są tylko dla sieci, z którą jest połączenie:
+     findings z checkLink/checkNet (null = nie sprawdzono), router z routerReport, unknown = liczba nierozpoznanych urządzeń. */
+  function assess({ list, findings = null, router = null, unknown = null }) {
+    const issues = [], ok = [], missing = [];
+    const add = (kind, cost, level, title, fix) => issues.push({ kind, cost, level, title, fix });
+    // Podróbka nie może zaniżyć oceny szyfrowania prawdziwej sieci; liczy się osobno.
+    const fake = list.filter((a) => a.alert && a.alert.level === 'high'), odd = list.filter((a) => a.alert && a.alert.level !== 'high');
+    const real = list.length > fake.length ? list.filter((a) => !fake.includes(a)) : list;
+    const rated = real.filter((a) => a.rank != null), worst = rated.length ? rated.reduce((x, a) => (a.rank < x.rank ? a : x)) : null;
+    if (!worst) missing.push('szyfrowanie Wi-Fi');
+    else if (/^Otwarta/.test(worst.security)) add('wifi', 100, 'high', 'Sieć nie ma hasła', 'Włącz WPA2 lub WPA3.');
+    else if (/^WEP/.test(worst.security)) add('wifi', 100, 'high', 'Szyfrowanie WEP można złamać w kilka minut', 'Ustaw WPA2 lub WPA3.');
+    else if (worst.rank === 0) add('wifi', 25, 'medium', 'Do sieci może dołączyć każdy, bo nie ma hasła', 'Jeśli to nie jest sieć dla gości, włącz WPA3 z hasłem.');
+    else if (worst.rank < 4) add('wifi', 55, 'high', 'Przestarzałe szyfrowanie: ' + worst.security, 'Ustaw WPA2 lub WPA3.');
+    else {
+      ok.push('szyfrowanie ' + worst.security);
+      if (worst.security === 'WPA2') add('wifi', 5, 'low', 'WPA2 zamiast nowszego WPA3', 'Włącz WPA3 lub tryb WPA2/WPA3, jeśli router i urządzenia go obsługują.');
+    }
+    if (real.some((a) => a.wps)) add('wifi', 15, 'medium', 'WPS jest włączone', 'Wyłącz WPS, bo ułatwia ataki na hasło.');
+    if (fake.length) add('wifi', 55, 'high', 'W pobliżu jest możliwa podróbka tej sieci', 'Sprawdź nadajnik ' + fake.map((a) => a.bssid).join(', ') + '. Jeśli to Twój sprzęt, oznacz go jako zaufany.');
+    else if (odd.length) add('wifi', 10, 'medium', 'Nadajnik do sprawdzenia', 'Sprawdź ' + odd.map((a) => a.bssid).join(', ') + '.');
+    else ok.push('brak podejrzanych nadajników');
+
+    if (!findings) missing.push('podsłuch i zmiana DNS');
+    else {
+      const extra = findings.filter((f) => !/^(open|old)\|/.test(f.id));
+      for (const f of extra) add('link', f.level === 'high' ? 60 : 10, f.level, f.title, f.fix);
+      if (!extra.length) ok.push('brak podejrzanych zmian w połączeniu');
+    }
+    if (!router || !router.answered) missing.push('usługi routera');
+    else {
+      for (const b of router.bad) add('router', b.cost, b.level, b.title, b.fix);
+      if (!router.bad.length) ok.push('brak ryzykownych usług routera');
+    }
+    if (unknown == null) missing.push('nieznane urządzenia');
+    else if (unknown) add('devices', Math.min(15, unknown * 5), 'medium', 'Nierozpoznane urządzenia w sieci: ' + unknown, 'Rozpoznaj je w zakładce Urządzenia. Jeśli są obce, zmień hasło Wi-Fi.');
+    else ok.push('brak nierozpoznanych urządzeń');
+
+    issues.sort((a, b) => b.cost - a.cost);
+    const score = Math.max(0, 100 - issues.reduce((n, i) => n + i.cost, 0));
+    let left = 100 - issues.reduce((n, i) => n + i.cost, 0), fixes = 0;
+    while (left < 90) left += issues[fixes++].cost;
+    // Bez danych o szyfrowaniu litera nic by nie znaczyła.
+    return { letter: worst ? letter(score) : null, score, partial: missing.length > 0, issues, ok, missing, fixes };
+  }
+
+  return { assess, letter, empty, checkLink, acceptLink, checkNet, acceptNet, routerReport, dnsName, isPrivate };
 });

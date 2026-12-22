@@ -65,3 +65,21 @@ test('sprawdzanie routera na prawdziwych gniazdach', { skip: process.getuid && p
     assert.strictEqual((await L.routerCheck('127.0.0.2')).http, 'plain');
   } finally { tel.close(); web.close(); alt.close(); ssdp.close(); }
 });
+
+test('ocena sieci', () => {
+  const none = { findings: [], router: { answered: true, bad: [], ok: [] }, unknown: 0 }, g = (list, o) => S.assess({ list, ...none, ...o });
+  const best = g([ap({ security: 'WPA3' })]); assert.deepStrictEqual([best.letter, best.partial, best.fixes, best.issues], ['A', false, 0, []]);
+  assert.strictEqual(g([ap()]).letter, 'A');
+  assert.strictEqual(g([ap({ security: 'Otwarta' })]).letter, 'F'); assert.strictEqual(g([ap({ security: 'WPA/WPA2' })]).letter, 'D');
+  const two = g([ap({ security: 'WPA3', wps: true })], { router: { answered: true, ok: [], bad: [{ cost: 30, level: 'high', title: 'Telnet', fix: '' }] } });
+  assert.deepStrictEqual([two.letter, two.fixes, two.issues[0].title], ['C', 2, 'Telnet']);
+  assert.strictEqual(g([ap(), ap({ bssid: M2, security: 'Otwarta', alert: null })]).letter, 'F', 'liczy się najsłabszy własny nadajnik');
+  const fake = g([ap({ security: 'WPA3' }), ap({ bssid: X, security: 'Otwarta', alert: { level: 'high', reasons: [] } })]);
+  assert.deepStrictEqual([fake.letter, fake.issues.length], ['D', 1], 'podróbka nie liczy się jako brak hasła');
+  assert.strictEqual(g([ap()], { unknown: 9 }).letter, 'B');
+});
+test('ocena mówi, czego nie sprawdzono', () => {
+  const r = S.assess({ list: [ap({ security: 'WPA3' })] }); assert.deepStrictEqual([r.letter, r.partial, r.missing.length], ['A', true, 3]);
+  assert.ok(S.assess({ list: [ap()], router: S.routerReport({ ports: { 23: 'silent' }, http: null, upnp: false }, null) }).missing.includes('usługi routera'));
+  assert.strictEqual(S.assess({ list: [ap({ security: 'Nieznane' })] }).letter, null);
+});

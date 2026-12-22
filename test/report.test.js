@@ -15,6 +15,11 @@ test('nadajnik, którego już nie słychać, jest oznaczony', () => {
   assert.ok(!make().includes('niesłyszalny'));
   assert.match(make({ networks: [['s:Dom', [ap({ lost: '12:00:00' })]]] }), /Już niesłyszalny, ostatnio 12:00:00/);
 });
+test('ocena w raporcie', () => {
+  const g = { letter: 'C', partial: true, issues: [{ kind: 'router', title: 'Telnet <b>', fix: 'Wyłącz.' }], ok: [], missing: ['nieznane urządzenia'] };
+  const h = make({ grades: { 's:Dom': g } });
+  assert.match(h, /Ocena wstępna.*Telnet &#60;b&#62;.*Nie sprawdzono: nieznane urządzenia.*<li>Telnet &#60;b&#62;\. Wyłącz\./s);
+});
 test('grupowanie: wspólna nazwa razem, ukryte osobno', () => {
   const g = R.group([ap({ rssi: -70 }), ap({ bssid: 'B', rssi: -40 }), ap({ ssid: '', bssid: 'C' }), ap({ ssid: '', bssid: 'D' })]);
   assert.deepStrictEqual([...g.keys()], ['s:Dom', 'm:C', 'm:D']); assert.strictEqual(g.get('s:Dom')[0].bssid, 'B');

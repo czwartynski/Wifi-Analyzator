@@ -90,12 +90,60 @@ window.initTools = (ctx) => {
     $('#shieldBar').hidden = !high;
     if (high) $('#shieldBar span').textContent = high.title + '. ' + high.fix;
     if (ctx.tab() !== 'alerts') return;
+    renderGrade();
     const ap = linkedAp(), l = ctx.link();
     const dns = netInfo && netInfo.dns.length ? netInfo.dns.map((ip) => `${ip} (${Sh.dnsName(ip, netInfo.gateway)})`).join(', ') : 'nieznany';
     patch($('#shield'), !l ? '<p class="muted">Brak połączenia z siecią Wi-Fi.</p>' : !ap ? '<p class="muted">Sprawdzę połączenie po najbliższym skanie.</p>'
       : (findings.length ? findings.map((f) => finding(f, `<button data-accept="${f.kind}">To w porządku, zapamiętaj</button>`)).join('') : ap.suspicious ? '<p>Ten nadajnik wygląda na podróbkę. Szczegóły są w zakładce Nadajniki.</p>' : `<p>✓ Nie widzę nic podejrzanego w połączeniu z siecią „${esc(ap.ssid)}”.</p>`)
         + `<p class="muted">Zabezpieczenia: ${esc(ap.security)}. Router: ${netInfo ? esc(netInfo.gateway + (netInfo.gatewayMac ? ', ' + netInfo.gatewayMac : '')) : 'nieznany, możliwe że działa VPN'}. DNS: ${esc(dns)}.</p>`);
   }
+  // ---------- Ocena sieci ----------
+  const grades = load('oceny', {}); // nazwa sieci -> ostatnie pełne oceny
+  let grading = false;
+  const rated = (l) => l.map((a) => ({ ...a, rank: window.WifiGuard.rank(a.security) }));
+  /* Pełna ocena tylko dla sieci, z którą jest połączenie; dane routera i urządzeń z innej sieci się nie liczą. */
+  function gradeOf(ssid, list) {
+    const ap = linkedAp();
+    if (!ap || !ssid || ap.ssid !== ssid) return Sh.assess({ list: rated(list) });
+    const net = current && nets[current];
+    const sameNet = net && netInfo && (current === netInfo.gatewayMac || current.startsWith(netInfo.gateway + '|')) && net.label === ssid;
+    const known = sameNet && Object.keys(net.dev).some((id) => id.includes(':'));
+    return Sh.assess({
+      list: rated(list), findings: netInfo ? findings : null, router: router && router.ssid === ssid ? router.wifiless : null,
+      unknown: known ? Object.values(net.dev).filter((d) => !d.ok).length : null,
+    });
+  }
+  function myGrade() {
+    const ap = linkedAp();
+    return ap && gradeOf(ap.ssid, [...aps.values()].filter((a) => a.bssid === ap.bssid || (ap.ssid && a.ssid === ap.ssid && !ctx.isStale(a))));
+  }
+  function renderGrade() {
+    $('#gradeRun').disabled = grading || !linkedAp(); $('#gradeRun').textContent = grading ? 'Oceniam…' : 'Oceń sieć';
+    const ap = linkedAp(), g = myGrade();
+    if (!g) { patch($('#grade'), '<p class="muted">Połącz się z siecią Wi-Fi, aby ją ocenić.</p>'); return; }
+    const past = (grades[ap.ssid] || []).slice(-2), prev = past.find((x) => x.letter !== g.letter);
+    const goal = g.letter && g.fixes ? (g.fixes === 1 ? 'Popraw pierwszy punkt, a ocena wzrośnie do A.' : `Popraw pierwsze punkty (${g.fixes}), a ocena wzrośnie do A.`) : '';
+    patch($('#grade'), `<div class="grade"><b class="g${g.letter || ''}">${g.letter || '?'}</b><div>
+      <p><strong>Sieć „${esc(ap.ssid || 'ukryta')}”: ${g.letter ? (g.partial ? 'ocena wstępna ' : 'ocena ') + g.letter : 'za mało danych'}</strong></p>
+      ${g.partial ? `<p>Nie sprawdzono: ${esc(g.missing.join(', '))}. ${bridge.setBackground ? 'Pełna ocena może być niższa.' : 'Pełna ocena może być niższa. Android nie pozwala rozpoznać obcych urządzeń.'}</p>` : ''}
+      ${goal ? `<p>${goal}</p>` : ''}${prev ? `<p class="muted">Wcześniej: ${esc(prev.letter)}, ${when(prev.t)}.</p>` : ''}
+      ${g.issues.length ? `<ol>${g.issues.map((i) => `<li><b>${esc(i.title)}</b>. ${esc(i.fix)}</li>`).join('')}</ol>` : ''}
+      ${g.ok.length ? `<p class="muted">W porządku: ${esc(g.ok.join(', '))}.</p>` : ''}</div></div>`);
+  }
+  $('#gradeRun').onclick = async () => {
+    if (grading) return;
+    const start = linkedAp();
+    grading = true; renderGrade();
+    try { await Promise.all([checkRouter(), checkDevices(true)]); await guardLink(); } finally { grading = false; }
+    const ap = linkedAp(), g = myGrade();
+    if (g && g.letter && ap.ssid && start && start.ssid === ap.ssid) {
+      const list = grades[ap.ssid] = grades[ap.ssid] || [], last = list[list.length - 1];
+      // Zapisujemy tylko zmiany, żeby było widać stan przed poprawkami.
+      if (!last || last.letter !== g.letter) { list.push({ t: Date.now(), letter: g.letter }); if (list.length > 20) list.shift(); store('oceny', grades); }
+    }
+    renderAlerts(); renderShield();
+  };
+
   $('#shield').onclick = (e) => {
     const kind = e.target.dataset.accept, ap = linkedAp();
     if (!kind || !ap) return;
@@ -103,19 +151,24 @@ window.initTools = (ctx) => {
     store('polaczenie', mem); guardLink();
   };
   $('#shieldShow').onclick = () => document.querySelector('[data-tab=alerts]').click();
-  $('#routerRun').onclick = async () => {
+  async function checkRouter() {
     if (routerBusy) return;
+    const from = linkedAp();
     routerBusy = true; $('#routerRun').disabled = true; $('#routerRun').textContent = 'Sprawdzam…'; $('#routerMsg').textContent = '';
     let r;
     try { r = await bridge.routerCheck(); } catch (e) { r = { error: 'Sprawdzenie routera się nie powiodło: ' + e.message }; }
     routerBusy = false; $('#routerRun').disabled = false; $('#routerRun').textContent = 'Sprawdź router';
-    router = r.error ? null : { ...Sh.routerReport(r, linkedAp()), gateway: r.gateway, t: Date.now() };
+    const ap = linkedAp();
+    if ((from && from.bssid) !== (ap && ap.bssid)) r = { error: 'W trakcie sprawdzania zmieniła się sieć. Spróbuj ponownie.' };
+    router = r.error ? null : { ...Sh.routerReport(r, ap), ssid: ap && ap.ssid, wifiless: Sh.routerReport(r, null), gateway: r.gateway, t: Date.now() };
     $('#routerOut').hidden = !router;
     if (!router) { $('#routerMsg').textContent = r.error; return; }
     if (!router.answered) { $('#routerOut').hidden = true; $('#routerMsg').textContent = `Router ${r.gateway} nie odpowiedział na żadne zapytanie, więc nie da się go ocenić.`; return; }
     $('#routerOut').innerHTML = (router.bad.length ? router.bad.map((f) => finding(f)).join('') : '<p>✓ Nie znalazłem ryzykownych usług.</p>')
       + `<p>W porządku: ${esc(router.ok.join(', ') || 'brak')}.</p><p class="muted">Router ${esc(router.gateway)}, sprawdzony ${when(router.t)}. Aplikacja nie widzi, co router udostępnia do internetu, ani czy ma domyślne hasło. Sprawdź w jego panelu: własne hasło administratora, aktualne oprogramowanie i wyłączone zarządzanie z internetu.</p>`;
-  };
+    renderShield();
+  }
+  $('#routerRun').onclick = checkRouter;
 
   $('#monitorBox').hidden = !canMonitor; $('#monitorNo').hidden = canMonitor;
   $('#monitor').onchange = (e) => { alerts.on = e.target.checked; saveAlerts(); bridge.setBackground(alerts.on); };
@@ -305,7 +358,7 @@ window.initTools = (ctx) => {
       };
     },
     afterScan, detailButtons, detailAction, closeFinder, openAlerts,
-    guardLink, render: () => { renderAlerts(); renderShield(); renderDevices(); },
+    guardLink, gradeOf, render: () => { renderAlerts(); renderShield(); renderDevices(); },
     monitoring: () => alerts.on && canMonitor, finding: () => !!find,
   };
 };

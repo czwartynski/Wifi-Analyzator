@@ -22,6 +22,10 @@ W zakładce Alerty aplikacja pilnuje sieci, z którą masz połączenie. Pierwsz
 - **Strażnik połączenia:** sieć bez hasła, przestarzałe szyfrowanie, zabezpieczenia słabsze niż wcześniej i nieznany nadajnik znanej sieci. Dokładnej kopii adresu MAC i zabezpieczeń nie da się w ten sposób rozpoznać.
 - **Sprawdź router:** tylko po kliknięciu. Szuka Telnetu, panelu bez szyfrowania, UPnP, FTP, SSH, udostępniania plików i TR-069. Nie próbuje się logować i nie widzi, co router udostępnia do internetu.
 
+## Ocena sieci
+
+„Oceń sieć" w zakładce Alerty daje ocenę od A do F. Zaczyna się od 100 punktów, a każdy problem odejmuje: brak hasła lub WEP 100, przestarzałe szyfrowanie lub możliwa podróbka 55, zmiana routera 60, Telnet 30, WPS 15, UPnP, FTP lub panel bez szyfrowania po 10, inne usługi 5, nierozpoznane urządzenie 5 (razem do 15). A od 90, B od 75, C od 50, D od 30, E od 15. Czego nie sprawdzono, jest wypisane, a ocena nazywa się wtedy wstępną. Obce sieci w raporcie mają zawsze ocenę wstępną. Na Androidzie ocena jest zawsze wstępna.
+
 ## Raporty
 
 Przycisk „Raport" w zakładce Nadajniki zapisuje PDF o jednej lub wielu sieciach: nadajniki, moc, kanały, zabezpieczenia, ostrzeżenia i zalecenia. Można dołączyć mapy zasięgu, test połączenia, zajętość kanałów i listę urządzeń. Te same sieci można zapisać też jako CSV. Na Androidzie wybierz w oknie druku „Zapisz jako PDF".
