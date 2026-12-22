@@ -1,13 +1,13 @@
 {
   "name": "wifi-analizator",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Skaner nadajników Wi-Fi: SSID, MAC, moc, częstotliwość",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
     "demo": "electron . --demo",
-    "test": "node --test test/core.test.js test/guard.test.js test/macos.test.js",
-    "test:ui": "node --test --test-concurrency=1 test/ui.test.js test/ui-states.test.js test/ui-map.test.js test/ui-persist.test.js",
+    "test": "node --test test/core.test.js test/guard.test.js test/watch.test.js test/macos.test.js",
+    "test:ui": "node --test --test-concurrency=1 test/ui.test.js test/ui-states.test.js test/ui-map.test.js test/ui-persist.test.js test/ui-tools.test.js",
     "oui": "node scripts/build-oui.js",
     "icons": "node scripts/build-icons.js",
     "prepare-natives": "npm i --no-save --force @koromix/koffi-win32-x64@3.5.1 @koromix/koffi-darwin-arm64@3.5.1",

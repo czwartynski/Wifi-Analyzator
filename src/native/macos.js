@@ -164,7 +164,7 @@ async function traffic() {
     const rate = o.dbl(itf, 'transmitRate');
     return {
       iface: o.str(o.id(itf, 'interfaceName')),
-      link: rate > 0 ? { ssid: o.str(o.id(itf, 'ssid')), bssid, txRate: rate, rxRate: null, noise: o.int(itf, 'noiseMeasurement') || null } : null,
+      link: rate > 0 ? { ssid: o.str(o.id(itf, 'ssid')), bssid, rssi: o.int(itf, 'rssiValue') || null, txRate: rate, rxRate: null, noise: o.int(itf, 'noiseMeasurement') || null } : null,
     };
   });
   if (!info || !info.iface) return null;

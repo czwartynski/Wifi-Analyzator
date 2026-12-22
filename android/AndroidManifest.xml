@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="pl.wifianalizator" android:versionCode="2" android:versionName="1.1.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="pl.wifianalizator" android:versionCode="3" android:versionName="1.2.0">
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
   <uses-feature android:name="android.hardware.wifi" android:required="true"/>
   <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
   <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+  <!-- Tylko test połączenia i lista urządzeń w sieci lokalnej; strona aplikacji ma sieć zablokowaną. -->
+  <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
   <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
   <application android:label="WiFi Analizator" android:icon="@mipmap/icon" android:allowBackup="false" android:theme="@style/App">

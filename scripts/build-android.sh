@@ -8,7 +8,7 @@ API=build/cache/android-all-14.jar
 [ -f "$API" ] || curl -sSfL -o "$API" https://repo1.maven.org/maven2/org/robolectric/android-all/14-robolectric-10818077/android-all-14-robolectric-10818077.jar
 cp -r android/res/. "$B/res/"
 for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do mkdir -p "$B/res/mipmap-${d%:*}"; cp "build/icon-${d#*:}.png" "$B/res/mipmap-${d%:*}/icon.png"; done
-cp src/ui/{style.css,core.js,oui.js,guard.js,map.js,app.js} android/bridge.js "$B/assets/"
+cp src/ui/{style.css,core.js,oui.js,guard.js,watch.js,tools.js,map.js,app.js} android/bridge.js "$B/assets/"
 sed 's#<script src="app.js">#<script src="bridge.js"></script>\n<script src="app.js">#' src/ui/index.html > "$B/assets/index.html"
 grep -q bridge.js "$B/assets/index.html"
 javac -nowarn --release 8 -encoding UTF-8 -cp "$API" -d "$B/classes" android/src/pl/wifianalizator/*.java

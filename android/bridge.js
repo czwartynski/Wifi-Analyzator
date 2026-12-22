@@ -4,11 +4,14 @@
   const calls = new Map();
   let next = 1;
   window.__reply = (id, json) => { const f = calls.get(id); calls.delete(id); if (f) f(JSON.parse(json)); };
+  const call = (name, ...args) => new Promise((r) => { const id = next++; calls.set(id, r); Android[name](id, ...args); });
   window.wifi = {
     scanIntervalMs: 32000, // Android pozwala na 4 skany w ciągu 2 minut
-    scan: () => new Promise((r) => { const id = next++; calls.set(id, r); Android.scan(id); }),
+    scan: () => call('scan'),
+    devices: () => call('devices'),
+    ping: (target, count) => call('ping', target, count),
+    saveFile: (name, mime, base64) => Android.saveFile(name, mime, base64),
     traffic: async () => JSON.parse(Android.traffic()),
     openSettings: () => Android.openSettings(),
-    share: (name, text) => Android.share(name, text),
   };
 })();

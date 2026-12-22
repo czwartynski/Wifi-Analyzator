@@ -10,7 +10,8 @@
   const samples = [];    // przepustowość własnego połączenia
   const S = { tab: 'list', sort: 'percent', dir: -1, sel: null, chan: '2.4', chanPicked: false, link: null, start: null, last: null, scanning: null, lastScan: 0 };
 
-  const guardKey = params.has('demo') ? 'ochrona-demo' : 'ochrona';
+  const suffix = params.has('demo') ? '-demo' : '';
+  const guardKey = 'ochrona' + suffix;
   const guard = { mine: [], trusted: {} }; // moje sieci i nadajniki oznaczone jako zaufane
   try { Object.assign(guard, JSON.parse(localStorage.getItem(guardKey)) || {}); } catch (e) { /* zaczynamy od pustej listy */ }
   const saveGuard = () => { try { localStorage.setItem(guardKey, JSON.stringify(guard)); } catch (e) { /* zadziała do zamknięcia aplikacji */ } };
@@ -102,7 +103,7 @@
       inScan.set(a.bssid, a);
       const old = aps.get(a.bssid), at = now - (raw.age || 0);
       // System oddał wcześniejszy pomiar: nie udajemy, że to nowy.
-      if (old && (r.stale || at < old.seen + 500)) continue;
+      if (old && (r.stale || at < old.seen + 500)) { a.old = true; continue; }
       a.history = old ? old.history : [];
       if (old) {
         const x = G.rank(old.security), y = G.rank(a.security);
@@ -123,6 +124,7 @@
     $('#status').textContent = S.failed ? 'Skan nieudany · ' + time(now) : plural(live.length, 'nadajnik', 'nadajniki', 'nadajników') + ' · ' + time(now);
     if (!S.chanPicked && live.length && !live.some((a) => a.band === S.chan)) S.chan = live[0].band || S.chan;
     render();
+    tools.afterScan(r, new Set([...inScan].filter(([, a]) => !a.old).map(([m]) => m)));
     return r;
   }
 
@@ -228,6 +230,7 @@
     patch(el, `<div class="top"><h2>${esc(nameOf(a))}</h2><button id="close" aria-label="Zamknij szczegóły">Zamknij</button></div>
       <p class="big">${a.percent}%</p><p class="muted" style="margin:2px 0 14px">${isStale(a) ? 'poza zasięgiem, ostatni pomiar' : 'sygnał ' + a.quality}, ${a.rssi} dBm</p>
       ${a.alert ? `<div class="why ${a.alert.level}"><b>⚠ ${ALERT[a.alert.level]}</b><ul>${a.alert.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul><p>To podejrzenie, nie pewność. ${a.alert.level === 'high' ? 'Nie łącz się z tą siecią i nie podawaj w niej haseł. ' : ''}Porównaj MAC z naklejką na routerze lub wzmacniaczu.</p><button id="trustOn">To mój nadajnik, oznacz jako zaufany</button></div>` : ''}
+      ${tools.detailButtons(a)}
       <div class="chart" id="hist"></div>
       <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd${k.startsWith('MAC') ? ' class="mac"' : ''}>${esc(v)}</dd>`).join('')}</dl>
       ${guard.trusted[a.bssid] ? '<button id="trustOff">Cofnij oznaczenie jako zaufany</button>' : ''}
@@ -305,6 +308,7 @@
     if (S.tab === 'channels') renderChannels();
     if (S.tab === 'map') { if (!map.busy()) map.render(); }
     if (S.tab === 'traffic') renderTraffic();
+    tools.render();
   }
 
   async function pollTraffic() {
@@ -335,13 +339,36 @@
     if (!t) return;
     S.tab = t;
     document.querySelectorAll('nav button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === t));
-    for (const n of ['list', 'channels', 'map', 'traffic']) $('#tab-' + n).hidden = n !== t;
+    for (const n of ['list', 'channels', 'map', 'devices', 'traffic', 'alerts']) $('#tab-' + n).hidden = n !== t;
     hideTip(); render();
+    if (t === 'alerts') tools.openAlerts();
   };
   $('#scan').onclick = scan;
+  /* Okienko z nazwą; Electron nie obsługuje prompt(). Zwraca null po anulowaniu. */
+  function ask(text, value) {
+    const d = $('#ask');
+    $('#askLabel').textContent = text; $('#askInput').value = value; d.returnValue = '';
+    d.showModal(); $('#askInput').select();
+    return new Promise((ok) => { d.onclose = () => ok(d.returnValue === 'ok' && $('#askInput').value.trim() ? $('#askInput').value.trim() : null); });
+  }
+  $('#askCancel').onclick = () => $('#ask').close('');
+  async function saveFile(name, blob) {
+    if (bridge.saveFile) {
+      const url = await new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(blob); });
+      return bridge.saveFile(name, blob.type, url.slice(url.indexOf(',') + 1));
+    }
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob); link.download = name; link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  }
   const map = window.initMap({
     core: C, scan, waitForScan: async () => { if (S.scanning) await S.scanning; }, link: () => S.link, aps, esc, plural, time, bandLabel,
-    canExport: !bridge.share, storageKey: params.has('demo') ? 'mapa-demo' : 'mapa',
+    android: !!bridge.saveFile, ask, saveFile, ping: bridge.ping, stats: window.WifiWatch.stats, storageKey: params.has('demo') ? 'mapa-demo' : 'mapa',
+  });
+  const tools = window.initTools({
+    core: C, watch: window.WifiWatch, bridge, aps, esc, plural, time, patch, ask, nameOf, linked, saveFile, scan, render, map, suffix,
+    link: () => S.link, tab: () => S.tab, select: (m) => select(m), deviceInterval: 300000,
+    visibility: (h) => { S.bg = h; if (!h) loop(); },
   });
   $('#settings').onclick = () => bridge.openSettings();
   $('#q').oninput = $('#band').onchange = $('#group').onchange = renderList;
@@ -365,32 +392,35 @@
   $('#spectrum').onpointerleave = hideTip;
   $('#detail').onclick = (e) => {
     const a = aps.get(S.sel);
+    if (a && e.target.dataset.act) return tools.detailAction(e.target.dataset.act, a);
     if (a && e.target.id === 'trustOn') { guard.trusted[a.bssid] = a.security; a.downgradedFrom = null; saveGuard(); return render(); }
     if (a && e.target.id === 'trustOff') { delete guard.trusted[a.bssid]; saveGuard(); return render(); }
     if (e.target.closest('#close')) select(null); else pick(e); };
   $('#chanBand').onclick = (e) => { const b = e.target.dataset.band; if (b) { S.chan = b; S.chanPicked = true; renderChannels(); } };
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.sel) select(null); });
+  addEventListener('keydown', (e) => { if (e.key !== 'Escape' || $('#ask').open) return; if (!tools.closeFinder() && S.sel) select(null); });
   // Przycisk "wstecz" na Androidzie: true, gdy było co zamknąć.
-  window.closeDetail = () => { if (!S.sel) return false; select(null); return true; };
+  window.closeDetail = () => { if (tools.closeFinder()) return true; if (!S.sel) return false; select(null); return true; };
   $('#suspects').onclick = () => { S.onlyAlerts = !S.onlyAlerts; $('#suspects').setAttribute('aria-pressed', S.onlyAlerts); renderList(); };
   $('#dangerShow').onclick = () => { if (S.link) select(C.normalizeMac(S.link.bssid)); };
   $('#csv').onclick = () => {
     const csv = C.toCsv(visible().sort(compare)), d = new Date();
     const name = 'wifi-' + [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].map((n) => String(n).padStart(2, '0')).join('-') + '.csv';
-    if (bridge.share) return bridge.share(name, csv);
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    link.download = name; link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    saveFile(name, new Blob([csv], { type: 'text/csv' }));
   };
   let rt;
   addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 120); });
 
   $('#demo').hidden = !params.has('demo');
-  (async function loop() {
-    if (($('#auto').checked && !document.hidden && S.tab !== 'map') || !S.lastScan) await scan();
-    setTimeout(loop, interval);
-  })();
+  let loopTimer, loopId = 0;
+  async function loop() {
+    const id = ++loopId;
+    clearTimeout(loopTimer);
+    const bg = S.bg || document.hidden;
+    const want = bg ? tools.monitoring() : $('#auto').checked && S.tab !== 'map';
+    if ((want || !S.lastScan) && !map.busy() && !tools.finding()) await scan();
+    if (id === loopId) loopTimer = setTimeout(loop, bg ? 60000 : interval);
+  }
+  loop();
   pollTraffic();
   renderList();
 })();

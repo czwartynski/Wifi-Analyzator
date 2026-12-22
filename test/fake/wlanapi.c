@@ -29,4 +29,4 @@ EX DWORD WINAPI WlanQueryInterface(HANDLE h,const GUID*g,WLAN_INTF_OPCODE op,PVO
  if(op!=7)return 87;WLAN_CONNECTION_ATTRIBUTES*c=calloc(1,sizeof*c);c->isState=1;
  c->wlanAssociationAttributes.dot11Ssid.uSSIDLength=3;memcpy(c->wlanAssociationAttributes.dot11Ssid.ucSSID,"Dom",3);
  BYTE m[6]={0x50,0xc7,0xbf,1,2,0};memcpy(c->wlanAssociationAttributes.dot11Bssid,m,6);
- c->wlanAssociationAttributes.ulRxRate=780000;c->wlanAssociationAttributes.ulTxRate=866000;*s=sizeof*c;*d=c;return 0;}
+ c->wlanAssociationAttributes.wlanSignalQuality=80;c->wlanAssociationAttributes.ulRxRate=780000;c->wlanAssociationAttributes.ulTxRate=866000;*s=sizeof*c;*d=c;return 0;}

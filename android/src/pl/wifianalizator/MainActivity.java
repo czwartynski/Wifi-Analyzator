@@ -36,6 +36,8 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private static final int REQUEST = 1;
     private static final int PICK = 2;
+    private static final int SAVE = 3;
+    private byte[] pendingFile;
     private ValueCallback<Uri[]> picker;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<Integer> waiting = new ArrayList<Integer>();
@@ -58,6 +60,7 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true); // zapis mapy zasięgu
+        web.getSettings().setBlockNetworkLoads(true);
         web.setWebChromeClient(new Chrome());
         web.addJavascriptInterface(new Bridge(), "Android");
         setContentView(web);
@@ -188,7 +191,7 @@ public class MainActivity extends Activity {
             String ssid = info.getSSID();
             if (ssid == null || ssid.equals("<unknown ssid>")) ssid = "";
             else if (ssid.length() > 1 && ssid.startsWith("\"") && ssid.endsWith("\"")) ssid = ssid.substring(1, ssid.length() - 1);
-            JSONObject link = new JSONObject().put("ssid", ssid).put("bssid", info.getBSSID()).put("txRate", info.getLinkSpeed());
+            JSONObject link = new JSONObject().put("ssid", ssid).put("bssid", info.getBSSID()).put("txRate", info.getLinkSpeed()).put("rssi", info.getRssi());
             if (Build.VERSION.SDK_INT >= 29 && info.getRxLinkSpeedMbps() > 0) link.put("rxRate", info.getRxLinkSpeedMbps());
             o.put("link", link);
         }
@@ -201,9 +204,42 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code == SAVE) { writeFile(result == RESULT_OK && data != null ? data.getData() : null); return; }
         if (code != PICK) { super.onActivityResult(code, result, data); return; }
         if (picker != null) picker.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
         picker = null;
+    }
+
+    private void toast(String text) { android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show(); }
+
+    private void writeFile(Uri uri) {
+        byte[] data = pendingFile;
+        pendingFile = null;
+        if (uri == null || data == null) return;
+        try {
+            java.io.OutputStream out = getContentResolver().openOutputStream(uri);
+            try { out.write(data); } finally { out.close(); }
+            toast("Plik zapisany.");
+        } catch (Exception e) { toast("Nie udało się zapisać pliku."); }
+    }
+
+    /** Test połączenia (target) albo lista urządzeń (target == null) w osobnym wątku. */
+    @SuppressWarnings("deprecation")
+    private void work(final int id, final String target, final int count) {
+        final android.net.DhcpInfo dhcp = wifi.getDhcpInfo();
+        final WifiInfo info = wifi.getConnectionInfo();
+        final String ssid = info == null || info.getSSID() == null ? "" : info.getSSID();
+        new Thread() { @Override public void run() {
+            JSONObject o;
+            try {
+                o = target == null ? Lan.devices(dhcp, ssid) : Lan.ping("router".equals(target) ? Lan.gateway(dhcp) : "1.1.1.1", count);
+            } catch (Exception e) {
+                o = new JSONObject();
+                try { o.put("error", "Nie udało się sprawdzić sieci.").put("devices", new JSONArray()).put("sent", 0).put("times", new JSONArray()); } catch (JSONException ignored) { }
+            }
+            final JSONObject result = o;
+            main.post(new Runnable() { @Override public void run() { if (!isDestroyed()) resolve(id, result); } });
+        } }.start();
     }
 
     /** Wybór obrazu z planem oraz okna potwierdzeń. */
@@ -211,7 +247,9 @@ public class MainActivity extends Activity {
         @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
             if (picker != null) picker.onReceiveValue(null);
             picker = callback;
-            Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+            String[] types = params.getAcceptTypes();
+            boolean images = types != null && types.length > 0 && types[0] != null && types[0].startsWith("image");
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(images ? "image/*" : "*/*");
             try {
                 startActivityForResult(i, PICK);
                 return true;
@@ -233,10 +271,15 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void openSettings() {
             main.post(new Runnable() { @Override public void run() { openLocationSettings(); } });
         }
-        @JavascriptInterface public void share(final String name, final String text) {
+        @JavascriptInterface public void devices(int id) { work(id, null, 0); }
+        @JavascriptInterface public void ping(int id, String target, int count) { work(id, target, Math.max(1, Math.min(30, count))); }
+        @JavascriptInterface public void saveFile(final String name, final String mime, String base64) {
+            final byte[] data = Base64.decode(base64, Base64.DEFAULT);
             main.post(new Runnable() { @Override public void run() {
-                Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, name).putExtra(Intent.EXTRA_TEXT, text);
-                startActivity(Intent.createChooser(i, name));
+                pendingFile = data;
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, name), SAVE);
+                } catch (android.content.ActivityNotFoundException e) { toast("Brak aplikacji do zapisywania plików."); }
             } });
         }
     }

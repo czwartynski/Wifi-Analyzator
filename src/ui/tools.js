@@ -1,0 +1,241 @@
+'use strict';
+/* Urządzenia w sieci, test połączenia, alerty, szukanie nadajnika i kopia zapasowa. */
+window.initTools = (ctx) => {
+  const { core: C, watch: W, bridge, aps, esc, plural, time, patch, ask, nameOf, linked, saveFile, scan, render } = ctx;
+  const $ = (s) => document.querySelector(s);
+  const load = (key, def) => { try { return { ...def, ...JSON.parse(localStorage.getItem(key + ctx.suffix)) }; } catch (e) { return def; } };
+  const store = (key, v) => { try { localStorage.setItem(key + ctx.suffix, JSON.stringify(v)); } catch (e) { /* zadziała do zamknięcia aplikacji */ } };
+  const canMonitor = !!bridge.setBackground;
+  const when = (t) => { const d = new Date(t); return (d.toDateString() === new Date().toDateString() ? 'dziś' : d.toLocaleDateString('pl-PL')) + ' ' + time(t).slice(0, 5); };
+
+  // ---------- Alerty ----------
+  const alerts = load('alerty', { on: false, log: [], unread: 0, watch: {} });
+  const saveAlerts = () => store('alerty', alerts);
+  const presence = W.createPresence();
+  const reported = new Set();
+  let hidden = false;
+
+  function event(title, text, mac) {
+    alerts.log.unshift({ t: Date.now(), title, text, mac: mac || null });
+    alerts.log.length = Math.min(alerts.log.length, 200);
+    if (ctx.tab() !== 'alerts' || hidden) alerts.unread++;
+    saveAlerts(); renderAlerts();
+    if (alerts.on && canMonitor) bridge.notify(title, text);
+  }
+  function renderAlerts() {
+    $('[data-tab=alerts]').textContent = alerts.unread ? `Alerty (${alerts.unread})` : 'Alerty';
+    if (bridge.setBadge) bridge.setBadge(alerts.unread);
+    if (ctx.tab() !== 'alerts') return;
+    $('#monitor').checked = alerts.on;
+    const w = Object.entries(alerts.watch);
+    patch($('#watched'), w.length ? w.map(([mac, name]) => `<p><button data-unwatch="${mac}">Przestań pilnować</button> <b>${esc(name)}</b> <span class="mac">${mac}</span></p>`).join('') : '<p class="muted">Żaden. Otwórz szczegóły nadajnika i wybierz „Powiadom, gdy zniknie”.</p>');
+    patch($('#log'), alerts.log.length ? alerts.log.map((e) => `<tr${e.mac && aps.has(e.mac) ? ` data-open="${e.mac}" class="link"` : ''}><td>${when(e.t)}</td><td><b>${esc(e.title)}</b><br>${esc(e.text)}</td></tr>`).join('') : '<tr><td class="muted">Brak zdarzeń.</td></tr>');
+    $('#logClear').disabled = !alerts.log.length;
+  }
+  function openAlerts() { alerts.unread = 0; saveAlerts(); renderAlerts(); }
+
+  function afterScan(r, seen) {
+    for (const a of aps.values()) {
+      if (!a.alert || a.alert.level !== 'high' || !seen.has(a.bssid)) continue;
+      const k = a.bssid + a.security;
+      if (reported.has(k)) continue;
+      reported.add(k);
+      event('Możliwa podróbka sieci', `„${nameOf(a)}” (${a.bssid}). ${a.alert.reasons[0]}`, a.bssid);
+    }
+    if (r.error || r.stale) return; // nieudany skan nie znaczy, że nadajnik zniknął
+    for (const e of presence(seen, Object.keys(alerts.watch))) {
+      event(e.type === 'gone' ? 'Nadajnik zniknął' : 'Nadajnik wrócił', `„${alerts.watch[e.mac]}” (${e.mac}) ${e.type === 'gone' ? 'przestał nadawać lub wyszedł z zasięgu.' : 'znowu nadaje.'}`, e.mac);
+    }
+  }
+
+  function detailButtons(a) {
+    return `<div class="acts"><button data-act="find">Szukaj tego nadajnika</button><button data-act="watch">${alerts.watch[a.bssid] ? 'Przestań pilnować' : 'Powiadom, gdy zniknie'}</button></div>`;
+  }
+  function detailAction(act, a) {
+    if (act === 'find') return openFinder(a.bssid);
+    if (alerts.watch[a.bssid]) delete alerts.watch[a.bssid]; else alerts.watch[a.bssid] = nameOf(a);
+    saveAlerts(); render();
+  }
+
+  $('#monitorBox').hidden = !canMonitor; $('#monitorNo').hidden = canMonitor;
+  $('#monitor').onchange = (e) => { alerts.on = e.target.checked; saveAlerts(); bridge.setBackground(alerts.on); };
+  $('#log').onclick = (e) => { const t = e.target.closest('[data-open]'); if (t) ctx.select(t.dataset.open); };
+  $('#logClear').onclick = () => { if (confirm('Wyczyścić listę zdarzeń?')) { alerts.log = []; alerts.unread = 0; saveAlerts(); renderAlerts(); } };
+  $('#watched').onclick = (e) => { const m = e.target.dataset.unwatch; if (m) { delete alerts.watch[m]; saveAlerts(); renderAlerts(); } };
+  if (canMonitor) {
+    bridge.setBackground(alerts.on);
+    bridge.onVisibility((h) => { hidden = h; ctx.visibility(h); });
+  }
+
+  // ---------- Urządzenia ----------
+  const nets = load('urzadzenia', {});
+  const saveNets = () => store('urzadzenia', nets);
+  let current = null, online = new Set(), info = null, busy = false;
+
+  async function checkDevices(quiet) {
+    if (busy) return;
+    busy = true; if (!quiet) $('#devMsg').textContent = ''; renderDevices();
+    try {
+      const r = await bridge.devices();
+      if (r.error) { if (!quiet) $('#devMsg').textContent = r.error; return; }
+      const l = ctx.link(), key = r.key || 'nieznana';
+      const net = nets[key] = nets[key] || { label: '', watch: false, dev: {} };
+      if (l && l.ssid) net.label = l.ssid;
+      const list = r.devices.map((d) => ({ ...d, mac: C.normalizeMac(d.mac) }));
+      const fresh = W.mergeDevices(net, list, Date.now());
+      current = key; info = r; online = new Set(list.map((d) => d.mac || d.ip));
+      info.self = (list.find((d) => d.self) || {}).ip;
+      saveNets();
+      // Bez MAC (Android) adres IP może dostać inne urządzenie, więc nie zgłaszamy "nowych".
+      for (const id of fresh) {
+        if (!id.includes(':')) { net.dev[id].ok = true; continue; }
+        const d = net.dev[id];
+        event('Nowe urządzenie w sieci', `${d.host || C.vendorOf(id, window.OUI).name || 'Nieznane urządzenie'}, IP ${d.ip}, MAC ${id}${net.label ? ', sieć „' + net.label + '”' : ''}.`);
+      }
+    } catch (e) { if (!quiet) $('#devMsg').textContent = 'Sprawdzenie się nie powiodło: ' + e.message; }
+    finally { busy = false; renderDevices(); }
+  }
+
+  function renderDevices() {
+    if (ctx.tab() !== 'devices') return;
+    $('#devScan').disabled = busy; $('#devScan').textContent = busy ? 'Sprawdzam…' : 'Sprawdź urządzenia';
+    const net = current && nets[current];
+    $('#devTable').hidden = !net; $('#devWatchBox').hidden = !net || !canMonitor || current === 'nieznana';
+    if (!net) { $('#devSummary').textContent = busy ? 'Sprawdzanie trwa kilka sekund.' : ''; return; }
+    $('#devWatch').checked = net.watch;
+    const rows = Object.entries(net.dev).map(([id, d]) => ({ id, d, on: online.has(id) })).sort((a, b) => (a.d.ok - b.d.ok) || (b.on - a.on) || a.d.ip.localeCompare(b.d.ip, 'pl', { numeric: true }));
+    const fresh = rows.filter((x) => !x.d.ok).length;
+    $('#devSummary').textContent = `${net.label ? 'Sieć „' + net.label + '”: ' : ''}${plural(online.size, 'urządzenie', 'urządzenia', 'urządzeń')} teraz${fresh ? ', ' + plural(fresh, 'nowe', 'nowe', 'nowych') : ''}.${info && info.partial ? ' Sieć jest duża, sprawdzono tylko 254 najbliższe adresy.' : ''}`;
+    $('#devKnow').hidden = !fresh;
+    patch($('#devRows'), rows.map(({ id, d, on }) => {
+      const mac = id.includes(':') ? id : null, v = C.vendorOf(mac, window.OUI);
+      const tags = [d.ip === info.gateway && on && 'router', d.ip === info.self && on && 'to urządzenie'].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join('');
+      return `<tr class="${on ? '' : 'stale'}"><td>${esc(d.name || d.host || v.name || 'Bez nazwy')}${tags}${d.ok ? '' : '<span class="alert">Nowe</span>'}</td><td class="mac">${esc(d.ip)}</td><td class="mac">${mac || 'niedostępny'}<span class="sub">${mac ? esc(v.name ? v.name + (v.local ? ' (prawdopodobnie)' : '') : v.local ? 'losowy adres, zwykle telefon lub laptop' : 'producent nieznany') : ''}</span></td><td>${on ? 'teraz' : when(d.last)}</td><td><button data-dev="${esc(id)}">Nazwij</button></td></tr>`;
+    }).join(''));
+  }
+  $('#devScan').onclick = () => checkDevices(false);
+  $('#devKnow').onclick = () => { for (const d of Object.values(nets[current].dev)) d.ok = true; saveNets(); renderDevices(); };
+  $('#devWatch').onchange = (e) => {
+    nets[current].watch = e.target.checked; saveNets();
+    $('#devMsg').textContent = e.target.checked && !alerts.on ? 'Aby aplikacja sprawdzała tę sieć, włącz też pracę w tle w zakładce Alerty.' : '';
+  };
+  $('#devRows').onclick = async (e) => {
+    const d = e.target.dataset.dev && nets[current].dev[e.target.dataset.dev];
+    if (!d) return;
+    const v = await ask('Nazwa urządzenia, np. Telewizor salon', d.name || d.host || '');
+    if (v) { d.name = v; d.ok = true; saveNets(); renderDevices(); }
+  };
+  // Najpierw samo rozpoznanie sieci; przeszukujemy tylko tę, którą użytkownik kazał pilnować.
+  if (canMonitor) setInterval(async () => {
+    if (!alerts.on || busy || !Object.values(nets).some((n) => n.watch)) return;
+    try { const k = await bridge.networkKey(); if (k && nets[k] && nets[k].watch) checkDevices(true); } catch (e) { /* następnym razem */ }
+  }, ctx.deviceInterval);
+
+  // ---------- Test połączenia ----------
+  let test = null, testing = false;
+  const ms = (v) => (v == null ? '–' : (v < 10 ? v.toFixed(1).replace('.', ',') : Math.round(v)) + ' ms');
+  function renderTest() {
+    $('#testRun').disabled = testing; $('#testRun').textContent = testing ? 'Sprawdzam…' : 'Sprawdź połączenie';
+    if (!test) return;
+    const row = (name, s) => `<tr><td>${name}</td>${s ? `<td class="num">${ms(s.avg)}</td><td class="num">${ms(s.max)}</td><td class="num">${ms(s.avg == null ? null : s.jitter)}</td><td class="num">${s.loss}%</td>` : '<td colspan="4">nie znaleziono</td>'}</tr>`;
+    $('#testOut').hidden = false;
+    $('#testVerdict').textContent = { good: '✓ ', warn: '⚠ ', bad: '✕ ' }[test.d.level] + test.d.text;
+    $('#testVerdict').className = 'verdict ' + test.d.level;
+    $('#testRows').innerHTML = row('Do routera', test.r) + row('Do internetu', test.n);
+    $('#testTime').textContent = 'Pomiar z ' + time(test.t) + '. Dotyczy połączenia, którego urządzenie używa teraz, także kabla lub VPN.';
+  }
+  $('#testRun').onclick = async () => {
+    testing = true; renderTest();
+    try {
+      const [r, n] = (await Promise.all([bridge.ping('router', 20), bridge.ping('internet', 20)])).map(W.stats);
+      test = { r, n, d: W.diagnose(r, n), t: Date.now() };
+    } catch (e) { test = { r: null, n: null, t: Date.now(), d: { level: 'bad', text: 'Test się nie powiódł: ' + e.message } }; }
+    testing = false; renderTest();
+  };
+
+  // ---------- Szukanie nadajnika ----------
+  let find = null, audio = null;
+  function openFinder(mac) {
+    find = { mac, missed: 0, rssi: null, hist: [], timer: null };
+    $('#finder').hidden = false; $('#findClose').focus();
+    try { audio = audio || new AudioContext(); audio.resume(); } catch (e) { audio = null; }
+    const a = aps.get(mac);
+    if (a && Date.now() - a.seen < 15000) reading(a.rssi);
+    drawFinder(); track(find); beep(find);
+  }
+  function closeFinder() { if (!find) return false; clearTimeout(find.timer); find = null; $('#finder').hidden = true; return true; }
+  function reading(rssi) {
+    if (rssi == null) { if (++find.missed >= 2) find.rssi = null; return; }
+    find.missed = 0; find.rssi = rssi; find.hist.push(rssi);
+    if (find.hist.length > 8) find.hist.shift();
+  }
+  async function track(me) {
+    while (find === me) {
+      const a = aps.get(me.mac), l = ctx.link();
+      if (a && linked(a) && l.rssi) { reading(l.rssi); me.live = true; drawFinder(); await new Promise((r) => setTimeout(r, 1000)); continue; }
+      me.live = false;
+      const t0 = Date.now(), r = await scan();
+      if (find !== me) return;
+      const now = aps.get(me.mac);
+      if (!r.error && !r.stale) { if (now && now.seen >= t0 - 1000) reading(now.rssi); else if (!bridge.saveFile) reading(null); }
+      me.error = r.error ? r.error.message : null;
+      drawFinder();
+      await new Promise((r) => setTimeout(r, bridge.saveFile ? 5000 : 300));
+    }
+  }
+  function drawFinder() {
+    if (!find) return;
+    const a = aps.get(find.mac), p = find.rssi == null ? null : C.dbmToPercent(find.rssi), h = find.hist;
+    // Pojedynczy pomiar skacze o kilka dB, więc kierunek wynika ze średnich.
+    const avg = (v) => v.reduce((s, x) => s + x, 0) / v.length;
+    const diff = h.length >= 4 ? avg(h.slice(-2)) - avg(h.slice(-4, -2)) : 0;
+    $('#findName').textContent = a ? nameOf(a) : find.mac; $('#findMac').textContent = find.mac;
+    $('#findPct').textContent = p == null ? '–' : p + '%';
+    $('#findDbm').textContent = p == null ? 'Nie słychać nadajnika' : find.rssi + ' dBm';
+    $('#findBar').style.width = (p || 0) + '%';
+    $('#findDir').textContent = find.error || (p == null ? 'Wróć tam, gdzie był sygnał.' : diff >= 3 ? '▲ Cieplej, idziesz w dobrą stronę' : diff <= -3 ? '▼ Zimniej, zawróć' : 'Przejdź kilka kroków i poczekaj na nowy pomiar');
+    $('#findRate').textContent = find.live ? 'Odświeżanie co sekundę.' : bridge.saveFile ? 'Android pozwala na nowy pomiar tej sieci mniej więcej co 30 sekund.' : 'Nowy pomiar co kilka sekund. Rób małe kroki.';
+  }
+  function beep(me) {
+    if (find !== me) return;
+    if (audio && me.rssi != null && $('#findSound').checked) {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+      o.frequency.value = 500 + 7 * C.dbmToPercent(me.rssi);
+      g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.08);
+    }
+    me.timer = setTimeout(() => beep(me), me.rssi == null ? 1000 : W.beepGap(C.dbmToPercent(me.rssi)));
+  }
+  $('#findClose').onclick = closeFinder;
+
+  // ---------- Kopia zapasowa ----------
+  const msg = (t, bad) => { $('#mapMsg').textContent = t; $('#mapMsg').classList.toggle('bad', !!bad); };
+  $('#backupSave').onclick = async () => {
+    const d = new Date(), day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+    await saveFile(`wifi-analizator-kopia-${day}.json`, new Blob([W.makeBackup(await ctx.map.all(), nets)], { type: 'application/json' }));
+  };
+  $('#backupLoad').onclick = () => $('#backupFile').click();
+  $('#backupFile').onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const b = W.readBackup(await f.text()), plan = W.planImport(await ctx.map.all(), b.maps);
+      await ctx.map.add(plan.add);
+      let names = 0;
+      for (const [k, n] of Object.entries(b.devices)) {
+        const net = nets[k] = nets[k] || { label: n.label, watch: false, dev: {} };
+        for (const [id, v] of Object.entries(n.dev)) {
+          if (!net.dev[id]) { net.dev[id] = v; if (v.name) names++; } else if (!net.dev[id].name && v.name) { net.dev[id].name = v.name; names++; }
+        }
+      }
+      saveNets();
+      msg(`Wczytano kopię. Dodane mapy: ${plan.add.length}, już obecne: ${plan.same}, dodane nazwy urządzeń: ${names}. Nic nie zostało nadpisane.`);
+    } catch (err) { msg(err.message, true); }
+  };
+
+  return {
+    afterScan, detailButtons, detailAction, closeFinder, openAlerts,
+    render: () => { renderAlerts(); renderDevices(); },
+    monitoring: () => alerts.on && canMonitor, finding: () => !!find,
+  };
+};

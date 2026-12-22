@@ -13,6 +13,15 @@ const out = path.join(__dirname, '../build');
     png[s] = await p.screenshot({ omitBackground: true });
     fs.writeFileSync(`${out}/icon-${s}.png`, png[s]);
   }
+  // Ikona przy zegarze: na Macu czarna z przezroczystością, system sam dobiera kolor.
+  const assets = path.join(__dirname, '../src/assets');
+  fs.mkdirSync(assets, { recursive: true });
+  const glyph = svg.replace(/<rect[^>]*>/, '').replace('viewBox="0 0 1024 1024"', 'viewBox="190 280 644 540"').replace(/#fff/g, '#000');
+  for (const [file, s, art] of [['trayTemplate.png', 18, glyph], ['trayTemplate@2x.png', 36, glyph], ['tray.png', 32, svg]]) {
+    await p.setViewportSize({ width: s, height: s });
+    await p.setContent(`<style>*{margin:0}svg{display:block;width:${s}px;height:${s}px}</style>${art}`);
+    fs.writeFileSync(path.join(assets, file), await p.screenshot({ omitBackground: true }));
+  }
   await b.close();
   const parts = [['ic08', 256], ['ic09', 512], ['ic10', 1024]].map(([t, s]) => {
     const h = Buffer.alloc(8); h.write(t); h.writeUInt32BE(png[s].length + 8, 4); return Buffer.concat([h, png[s]]);

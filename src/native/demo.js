@@ -21,7 +21,19 @@ const BASE = [
   { ssid: 'stary-router', bssid: '00:14:bf:aa:12:09', rssi: -88, freq: 2427, privacy: true, ie: ie([3, 4]) },
 ];
 let t = 0, rx = 4e8, tx = 6e7;
+const LAN = [['192.168.1.1', '50:c7:bf:12:4a:00', 'router'], ['192.168.1.20', 'a4:83:e7:10:20:30', 'MacBook'], ['192.168.1.31', '8c:79:f5:01:02:03', 'Telewizor'], ['192.168.1.44', 'da:a1:19:55:66:77', null]];
+let checks = 0;
 module.exports = {
+  async devices() {
+    await new Promise((r) => setTimeout(r, 300));
+    const list = LAN.concat(checks++ ? [['192.168.1.57', '24:0a:c4:aa:bb:cc', null]] : []);
+    return { error: null, gateway: '192.168.1.1', key: '50:C7:BF:12:4A:00', partial: false, devices: list.map(([ip, mac, name]) => ({ ip, mac, name, self: name === 'MacBook' })) };
+  },
+  async networkKey() { return '50:C7:BF:12:4A:00'; },
+  async ping(target, count) {
+    await new Promise((r) => setTimeout(r, 300));
+    return { host: 'demo', sent: count, times: Array.from({ length: count }, (_, i) => (target === 'router' ? 3 : 16) + (i % 4)) };
+  },
   settingsUrl: null,
   async scan() {
     t++;

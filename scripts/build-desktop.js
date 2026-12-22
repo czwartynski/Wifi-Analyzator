@@ -29,7 +29,8 @@ async function build([platform, arch, label]) {
     ignore: (p) => p && !(/^\/(package\.json|src)(\/|$)/.test(p) || /^\/node_modules(\/koffi(\/(?!doc|vendor).*)?)?$/.test(p) ||
       p === '/node_modules/@koromix' || p === '/node_modules/@koromix/' + keep || p.startsWith('/node_modules/@koromix/' + keep + '/')),
     win32metadata: { CompanyName: 'WiFi Analizator', FileDescription: 'WiFi Analizator' },
-    extendInfo: { NSLocationWhenInUseUsageDescription: why, NSLocationUsageDescription: why },
+    extendInfo: { NSLocationWhenInUseUsageDescription: why, NSLocationUsageDescription: why,
+      NSLocalNetworkUsageDescription: 'Aplikacja sprawdza, jakie urządzenia są w Twojej sieci. Robi to tylko na Twoje polecenie.' },
   });
   const zip = path.join(dist, `WiFi-Analizator-${label}.zip`);
   fs.rmSync(zip, { force: true });

@@ -14,7 +14,9 @@
     <button role="tab" data-tab="list" aria-selected="true">Nadajniki</button>
     <button role="tab" data-tab="channels" aria-selected="false">Kanały</button>
     <button role="tab" data-tab="map" aria-selected="false">Mapa</button>
-    <button role="tab" data-tab="traffic" aria-selected="false">Ruch</button>
+    <button role="tab" data-tab="devices" aria-selected="false">Urządzenia</button>
+    <button role="tab" data-tab="traffic" aria-selected="false">Połączenie</button>
+    <button role="tab" data-tab="alerts" aria-selected="false">Alerty</button>
   </nav>
   <div class="scanbox">
     <span id="status" role="status"></span>
@@ -60,15 +62,20 @@
       <button id="mapNew">Nowa mapa</button>
       <button id="mapRename">Zmień nazwę</button>
       <button id="mapDelete">Usuń mapę</button>
+      <button id="backupSave">Zapisz kopię</button>
+      <button id="backupLoad">Wczytaj kopię</button>
+      <input type="file" id="backupFile" accept=".json,application/json" hidden>
     </div>
     <div class="filters">
-      <label>Sieć <select id="mapTarget"></select></label>
+      <label>Pokaż <select id="mapLayer"><option value="signal">Moc sygnału</option><option value="delay">Opóźnienie do routera</option></select></label>
+      <label id="mapNet">Sieć <select id="mapTarget"></select></label>
       <button id="mapLoad">Wczytaj plan</button>
       <button id="mapPng">Zapisz obraz</button>
       <button id="mapClear">Usuń punkty</button>
       <input type="file" id="mapFile" accept="image/*" hidden>
     </div>
     <p id="mapHint">Stań w wybranym miejscu, kliknij je na planie i poczekaj na pomiar. Powtórz w każdym pokoju, najlepiej w kilku miejscach. Bez planu możesz użyć pustej siatki.</p>
+    <p><label><input type="checkbox" id="mapPing"> Przy każdym punkcie mierz też opóźnienie do routera (ok. 5–10 s dłużej)</label></p>
     <p id="mapMsg" role="status"></p>
     <div id="plan"><img id="planImg" alt="Plan mieszkania" hidden><canvas id="heat" aria-hidden="true"></canvas><div id="marks"></div></div>
     <div id="legend"></div>
@@ -76,7 +83,25 @@
     <div id="mapTable"><table><thead><tr><th>Miejsce</th><th>Sygnał</th><th class="num">Moc</th><th>MAC nadajnika</th><th>Pasmo</th><th>Czas pomiaru</th><th></th></tr></thead><tbody id="mapRows"></tbody></table></div>
     <p class="muted">Kolory między punktami to szacunek i nie uwzględniają ścian. W tej zakładce automatyczne skanowanie jest wstrzymane.</p>
   </section>
+  <section id="tab-devices" hidden>
+    <div class="filters"><button id="devScan" class="primary">Sprawdź urządzenia</button><button id="devKnow" hidden>Znam wszystkie</button>
+      <label id="devWatchBox" hidden><input type="checkbox" id="devWatch"> Pilnuj tej sieci (sprawdzaj co 5 minut)</label></div>
+    <p class="muted">Pokazuje urządzenia w sieci, z którą masz połączenie. Sprawdzaj tylko sieci własne albo takie, na które masz zgodę.</p>
+    <p id="devMsg" role="status"></p><p id="devSummary"></p>
+    <div id="devTable" class="wide" hidden><table><thead><tr><th>Urządzenie</th><th>Adres IP</th><th>MAC</th><th>Widziane</th><th></th></tr></thead><tbody id="devRows"></tbody></table></div>
+  </section>
+  <section id="tab-alerts" hidden>
+    <p id="monitorBox"><label><input type="checkbox" id="monitor"> Pracuj w tle i wysyłaj powiadomienia</label><br><span class="muted">Po zamknięciu okna aplikacja zostaje przy zegarze i skanuje co minutę. Zamkniesz ją z menu tej ikony.</span></p>
+    <p id="monitorNo" class="muted">Na Androidzie alerty działają tylko przy otwartej aplikacji, bo system nie pozwala na częste skanowanie w tle.</p>
+    <h2>Pilnowane nadajniki</h2><div id="watched"></div>
+    <h2>Zdarzenia</h2><p><button id="logClear">Wyczyść</button></p>
+    <table><tbody id="log"></tbody></table>
+  </section>
   <section id="tab-traffic" hidden>
+    <div class="filters"><button id="testRun" class="primary">Sprawdź połączenie</button><span class="muted">Mierzy opóźnienie i straty do routera oraz do internetu (adres 1.1.1.1). Trwa około 20 sekund.</span></div>
+    <div id="testOut" hidden><p id="testVerdict"></p>
+      <div class="wide"><table><thead><tr><th>Odcinek</th><th class="num">Średnio</th><th class="num">Najgorzej</th><th class="num">Wahania</th><th class="num">Straty</th></tr></thead><tbody id="testRows"></tbody></table></div><p class="muted" id="testTime"></p></div>
+    <h2>Ruch tego urządzenia</h2>
     <div class="tiles" id="tiles"></div>
     <div class="chart" id="trafficChart"></div>
     <h2>Obciążenie nadajników</h2>
@@ -86,6 +111,11 @@
   </section>
   <aside id="detail" hidden aria-label="Szczegóły nadajnika"></aside>
 </main>
+<div id="finder" role="dialog" aria-label="Szukanie nadajnika" hidden>
+  <h2 id="findName"></h2><p class="mac" id="findMac"></p><p id="findPct"></p><div class="findtrack"><i id="findBar"></i></div>
+  <p id="findDbm"></p><p id="findDir" role="status"></p><p class="muted" id="findRate"></p>
+  <div><label><input type="checkbox" id="findSound" checked> Dźwięk</label> <button id="findClose" class="primary">Zakończ szukanie</button></div>
+</div>
 <dialog id="ask"><form method="dialog">
   <label><span id="askLabel"></span><input id="askInput" maxlength="60" autocomplete="off"></label>
   <div><button type="button" id="askCancel">Anuluj</button><button class="primary" value="ok">Zapisz</button></div>
@@ -94,6 +124,8 @@
 <script src="oui.js"></script>
 <script src="core.js"></script>
 <script src="guard.js"></script>
+<script src="watch.js"></script>
+<script src="tools.js"></script>
 <script src="map.js"></script>
 <script src="app.js"></script>
 </body>

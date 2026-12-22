@@ -101,3 +101,13 @@ dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);colo
 dialog label{display:block;white-space:normal}dialog input{font:inherit;color:inherit;width:100%;margin-top:8px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
 dialog div{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
 td .alert{display:table;margin:3px 0 0}
+.wide{overflow-x:auto}.wide th,#log th{position:static}#devMsg:empty,#devSummary:empty{display:none}#log td:first-child{width:130px;min-width:110px;color:var(--ink2)}#log td{white-space:normal;vertical-align:top}#log .link{cursor:pointer}
+.verdict{padding:10px 14px;border-radius:6px;background:var(--panel);font-weight:600}.verdict.warn{background:var(--warn-bg)}.verdict.bad{background:var(--err-bg);color:var(--err-ink)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+#finder{position:fixed;inset:0;z-index:8;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px}
+#finder p{margin:4px 0}#finder h2{margin:0;font-size:22px;overflow-wrap:anywhere}#findPct{font-size:min(32vw,190px);font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}
+.findtrack{width:min(520px,86vw);height:16px;border-radius:8px;background:var(--grid);overflow:hidden;margin:10px 0}.findtrack i{display:block;height:100%;background:var(--s1);transition:width .3s}
+#findDir{font-size:20px;font-weight:600;min-height:32px}#finder div:last-child{margin-top:20px;display:flex;gap:20px;align-items:center}
+@media (max-width:760px){nav{display:grid;grid-template-columns:repeat(3,1fr)}}
+@media (min-width:761px) and (max-width:1000px){nav{order:3;width:100%}}
+#tab-map p label,#monitorBox label{white-space:normal;display:inline}

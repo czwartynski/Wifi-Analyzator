@@ -13,7 +13,7 @@ const assert = require('assert'), C = require('../src/ui/core.js');
   assert.deepStrictEqual([a.ssid, a.bssid, a.rssi, a.percent, a.freq, a.channel, a.security, a.beacon], ['Zażółć', '50:C7:BF:01:02:00', -48, 100, 2437, 6, 'WPA3', 100]);
   assert.deepStrictEqual([b.ssid, b.bssid, b.rssi, b.freq, b.channel, b.security], ['Zażółć', '50:C7:BF:01:02:01', -71, 5180, 36, 'Otwarta']);
   const t = await w.traffic();
-  assert.deepStrictEqual(t.link, { ssid: 'Dom', bssid: '50:c7:bf:01:02:00', rxRate: 780, txRate: 866 });
+  assert.deepStrictEqual(t.link, { ssid: 'Dom', bssid: '50:c7:bf:01:02:00', rssi: -60, rxRate: 780, txRate: 866 });
   assert.strictEqual(t.rx, 5000000000); assert.strictEqual(t.tx, 123456);
   console.log('WINDOWS-CHECK OK');
 })().catch((e) => { console.error(e); process.exit(1); });

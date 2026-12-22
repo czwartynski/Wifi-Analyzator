@@ -1,10 +1,18 @@
 # WiFi Analizator
 
-Pokazuje nadajniki Wi-Fi w okolicy: nazwę (SSID), adres MAC, producenta, moc w dBm i w procentach, częstotliwość, kanał i zabezpieczenia. Nadajniki o tej samej nazwie są rozdzielone po adresie MAC. Zakładka „Ruch" mierzy pobieranie i wysyłanie na tym urządzeniu. Aplikacja nie podsłuchuje treści ani ruchu innych osób i nie wysyła żadnych danych.
+Pokazuje nadajniki Wi-Fi w okolicy: nazwę (SSID), adres MAC, producenta, moc w dBm i w procentach, częstotliwość, kanał i zabezpieczenia. Nadajniki o tej samej nazwie są rozdzielone po adresie MAC. Zakładka „Ruch" mierzy pobieranie i wysyłanie na tym urządzeniu. Aplikacja nie podsłuchuje treści ani ruchu innych osób i nie wysyła Twoich danych. Z internetem łączy się tylko test połączenia, po kliknięciu.
 
 ## Mapa zasięgu
 
 W zakładce „Mapa" wczytaj plan mieszkania (PNG lub JPG) albo użyj pustej siatki. Stań w wybranym miejscu, kliknij je na planie i poczekaj na pomiar. Każdy punkt zapisuje wszystkie słyszalne nadajniki, więc sieć na mapie można zmieniać bez ponownego chodzenia. Możesz mieć wiele map, np. osobno dom i firmę, oraz nazywać punkty. Mapy zostają zapisane na tym urządzeniu. Android pozwala na 4 skany w ciągu 2 minut, dlatego na laptopie idzie to szybciej.
+
+## Urządzenia, połączenie i alerty
+
+- **Urządzenia:** lista sprzętu w sieci, z którą masz połączenie: IP, MAC, producent i własna nazwa. Android nie udostępnia aplikacjom adresów MAC, więc tam widać tylko IP i nazwę. Urządzenie, które nie odpowiada w sieci, może się nie pojawić.
+- **Połączenie:** test opóźnień i strat do routera oraz do internetu (1.1.1.1). Rusza tylko po kliknięciu.
+- **Alerty:** podejrzane sieci, zanik pilnowanego nadajnika i nowe urządzenia. Na Windows i Macu działają też w tle, po włączeniu w zakładce Alerty.
+- **Szukaj tego nadajnika:** wskaźnik i dźwięk przyspieszający wraz z mocą sygnału (przycisk w szczegółach).
+- **Kopia:** zapis i wczytanie wszystkich map oraz nazw urządzeń (zakładka Mapa). Plik zawiera plany pomieszczeń i adresy MAC, więc trzymaj go prywatnie.
 
 ## Podejrzane sieci
 

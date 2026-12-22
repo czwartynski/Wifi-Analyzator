@@ -1,15 +1,22 @@
 'use strict';
 /* Mapa zasięgu: plan mieszkania, punkty pomiarowe i kolorowanie szacowanego sygnału. */
-window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, bandLabel, canExport, storageKey }) => {
+window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, bandLabel, android, ask, saveFile, ping, stats, storageKey }) => {
   const $ = (s) => document.querySelector(s);
   const NONE = -95; // sieć niesłyszalna w tym miejscu
   const REACH = 0.24; // jak daleko od punktu kolorujemy (część dłuższego boku planu)
-  const SCANS = canExport ? 2 : 1; // Android ogranicza liczbę skanów, więc tam jeden
+  const SCANS = android ? 1 : 2; // Android ogranicza liczbę skanów, więc tam jeden
   const CLASSES = [
     [-50, 'doskonały', '#1757ac'], [-60, 'bardzo dobry', '#6aabf1'], [-67, 'dobry', '#bdbdbd'],
     [-75, 'słaby', '#f0a3a0'], [-Infinity, 'bardzo słaby lub brak', '#c93434'],
   ];
-  const colorOf = (dbm) => CLASSES.find((c) => dbm >= c[0])[2];
+  // Opóźnienie zapisujemy ze znakiem minus, żeby w obu warstwach więcej znaczyło lepiej.
+  const DELAYS = [
+    [-10, 'do 10 ms', '#1757ac'], [-20, 'do 20 ms', '#6aabf1'], [-50, 'do 50 ms', '#bdbdbd'],
+    [-100, 'do 100 ms', '#f0a3a0'], [-Infinity, 'powyżej 100 ms, zrywa lub brak', '#c93434'],
+  ];
+  let layer = 'signal';
+  const classes = () => (layer === 'signal' ? CLASSES : DELAYS);
+  const colorOf = (v) => (v == null ? '#888888' : classes().find((c) => v >= c[0])[2]);
   const empty = (name) => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, created: Date.now(), img: null, w: 4, h: 3, points: [], next: 1, target: null });
   let maps = [], map = null, pending = null, selected = null;
 
@@ -34,13 +41,6 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     map = maps.find((m) => m.id === localStorage.getItem(currentKey)) || maps[0];
   })();
 
-  /* Okienko z nazwą; Electron nie obsługuje prompt(). Zwraca null po anulowaniu. */
-  function ask(text, value) {
-    const d = $('#ask');
-    $('#askLabel').textContent = text; $('#askInput').value = value; d.returnValue = '';
-    d.showModal(); $('#askInput').select();
-    return new Promise((ok) => { d.onclose = () => ok(d.returnValue === 'ok' && $('#askInput').value.trim() ? $('#askInput').value.trim() : null); });
-  }
   const nameOf = (p) => p.name || 'Punkt ' + p.id;
 
   function message(text, bad) { const m = $('#mapMsg'); m.textContent = text || ''; m.classList.toggle('bad', !!bad); }
@@ -58,6 +58,18 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
       if (!best || rssi > best.rssi) best = { mac, rssi, band };
     }
     return best;
+  }
+
+  /* Wartość punktu w wybranej warstwie; null = nie mierzono. */
+  function score(p) {
+    if (layer === 'signal') { const r = reading(p); return r ? r.rssi : NONE; }
+    if (!p.q) return null;
+    return p.q.ms == null || p.q.loss >= 10 ? -200 : -p.q.ms;
+  }
+  function label(p) {
+    if (layer === 'signal') { const r = reading(p); return r ? C.dbmToPercent(r.rssi) + '%' : 'brak'; }
+    if (!p.q) return '–';
+    return p.q.ms == null ? 'brak' : Math.max(1, Math.round(p.q.ms)) + ' ms' + (p.q.loss ? `, straty ${p.q.loss}%` : '');
   }
 
   function targets() {
@@ -101,9 +113,9 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     const h = Math.round(w * map.h / map.w), ctx = canvas.getContext('2d');
     canvas.width = w; canvas.height = h;
     const aspect = map.h / map.w, reach = REACH * Math.max(1, aspect);
-    const pts = map.points.map((p) => { const r = reading(p); return { x: p.x, y: p.y * aspect, dbm: r ? r.rssi : NONE }; });
+    const pts = map.points.map((p) => ({ x: p.x, y: p.y * aspect, dbm: score(p) })).filter((p) => p.dbm != null);
     if (!pts.length) return;
-    const rgb = new Map(CLASSES.map((c) => [c[2], [1, 3, 5].map((i) => parseInt(c[2].slice(i, i + 2), 16))]));
+    const rgb = new Map(classes().map((c) => [c[2], [1, 3, 5].map((i) => parseInt(c[2].slice(i, i + 2), 16))]));
     const img = ctx.createImageData(w, h);
     for (let j = 0, o = 0; j < h; j++) for (let i = 0; i < w; i++, o += 4) {
       const e = C.interpolate(pts, i / w, j / w);
@@ -115,7 +127,6 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     ctx.putImageData(img, 0, 0);
   }
 
-  const label = (r) => (r ? C.dbmToPercent(r.rssi) + '%' : 'brak');
 
   function render() {
     if (!map) return void ready.then(render);
@@ -133,18 +144,25 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     if (map.img && im.src !== map.img) im.src = map.img;
     paint($('#heat'), 360);
     $('#marks').innerHTML = map.points.map((p) => {
-      const r = reading(p);
-      return `<button class="mark${p.id === selected ? ' sel' : ''}" data-id="${p.id}" style="left:${p.x * 100}%;top:${p.y * 100}%;border-color:${colorOf(r ? r.rssi : NONE)}" title="${esc(nameOf(p))}" aria-label="${esc(nameOf(p))}: ${label(r)}">${label(r)}</button>`;
+      return `<button class="mark${p.id === selected ? ' sel' : ''}" data-id="${p.id}" style="left:${p.x * 100}%;top:${p.y * 100}%;border-color:${colorOf(score(p))}" title="${esc(nameOf(p))}" aria-label="${esc(nameOf(p))}: ${label(p)}">${label(p)}</button>`;
     }).join('') + (pending ? `<span class="mark pending" style="left:${pending.x * 100}%;top:${pending.y * 100}%">mierzę…</span>` : '');
-    const rows = map.points.map((p) => ({ p, r: reading(p) })).sort((a, b) => (a.r ? a.r.rssi : NONE) - (b.r ? b.r.rssi : NONE));
-    $('#mapRows').innerHTML = rows.map(({ p, r }) => `<tr class="${p.id === selected ? 'sel' : ''}" data-id="${p.id}"><td>${esc(nameOf(p))}</td><td>${label(r)}</td><td class="num">${r ? r.rssi + ' dBm' : '–'}</td><td class="mac">${r ? r.mac : '–'}</td><td>${r ? bandLabel(r.band) : '–'}</td><td>${new Date(p.t).toLocaleDateString('pl-PL')} ${time(p.t)}</td><td><button data-name="${p.id}" aria-label="Nazwij punkt ${p.id}">Nazwij</button> <button data-del="${p.id}" aria-label="Usuń punkt ${p.id}">Usuń</button></td></tr>`).join('');
+    const rows = map.points.map((p) => ({ p, r: reading(p) })).sort((a, b) => (score(a.p) ?? 1) - (score(b.p) ?? 1));
+    $('#mapRows').innerHTML = rows.map(({ p, r }) => `<tr class="${p.id === selected ? 'sel' : ''}" data-id="${p.id}"><td>${esc(nameOf(p))}</td><td>${label(p)}</td><td class="num">${r ? r.rssi + ' dBm' : '–'}</td><td class="mac">${r ? r.mac : '–'}</td><td>${r ? bandLabel(r.band) : '–'}</td><td>${new Date(p.t).toLocaleDateString('pl-PL')} ${time(p.t)}</td><td><button data-name="${p.id}" aria-label="Nazwij punkt ${p.id}">Nazwij</button> <button data-del="${p.id}" aria-label="Usuń punkt ${p.id}">Usuń</button></td></tr>`).join('');
     $('#mapTable').hidden = !rows.length;
-    const weak = rows.filter((x) => !x.r || x.r.rssi < -67).length, low = rows[0];
-    $('#mapSummary').textContent = !rows.length ? '' : `Najsłabsze miejsce: ${nameOf(low.p)} (${label(low.r)}). ` +
-      (weak ? `Słaby sygnał: ${plural(weak, 'punkt', 'punkty', 'punktów')} z ${rows.length}.` : 'We wszystkich punktach sygnał jest co najmniej dobry.');
+    const known = rows.filter((x) => score(x.p) != null), weak = known.filter((x) => score(x.p) < (layer === 'signal' ? -67 : -50)).length, low = known[0];
+    $('#mapSummary').textContent = !rows.length ? '' : !low ? 'Żaden punkt nie ma pomiaru opóźnienia. Zaznacz pomiar opóźnienia i dodaj punkty.' : `Najsłabsze miejsce: ${nameOf(low.p)} (${label(low.p)}). ` +
+      (layer === 'signal'
+        ? (weak ? `Słaby sygnał: ${plural(weak, 'punkt', 'punkty', 'punktów')} z ${known.length}.` : 'We wszystkich punktach sygnał jest co najmniej dobry.')
+        : (weak ? `Za duże opóźnienie lub straty: ${plural(weak, 'punkt', 'punkty', 'punktów')} z ${known.length}.` : 'We wszystkich zmierzonych punktach opóźnienie jest w porządku.'));
+    $('#mapNet').hidden = layer !== 'signal';
+    drawLegend();
     $('#mapHint').hidden = map.points.length >= 3;
     $('#mapClear').disabled = !map.points.length || !!pending;
-    $('#mapPng').hidden = !canExport; $('#mapPng').disabled = !map.points.length;
+    $('#mapPng').disabled = !map.points.length;
+  }
+
+  function drawLegend() {
+    $('#legend').innerHTML = classes().map(([min, name, color], i) => `<span><i style="background:${color}"></i>${name}${layer === 'signal' ? ` <small>${i === 0 ? 'od 100%' : min === -Infinity ? 'poniżej 50%' : `od ${C.dbmToPercent(min)}%`}</small>` : ''}</span>`).join('');
   }
 
   async function measure(x, y) {
@@ -174,15 +192,20 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
         }
       }
     } catch (e) { error = 'Pomiar się nie udał: ' + e.message; }
+    let q = null;
+    if (!error && complete && $('#mapPing').checked) {
+      message('Stój jeszcze chwilę, mierzę opóźnienie do routera.');
+      try { const s = stats(await ping('router', 10)); if (s) q = { ms: s.avg == null ? null : Math.round(s.avg * 10) / 10, loss: s.loss }; } catch (e) { /* punkt bez opóźnienia */ }
+    }
     pending = null;
     if (error || !complete) {
-      message(error || (canExport ? 'System nie wykonał nowego skanu. Kliknij to miejsce jeszcze raz.' : 'Android pozwala na 4 skany w ciągu 2 minut. Odczekaj chwilę i dotknij tego miejsca jeszcze raz.'), true);
+      message(error || (!android ? 'System nie wykonał nowego skanu. Kliknij to miejsce jeszcze raz.' : 'Android pozwala na 4 skany w ciągu 2 minut. Odczekaj chwilę i dotknij tego miejsca jeszcze raz.'), true);
       return render();
     }
     const r = {};
     for (const [mac, g] of got) r[mac] = [g.ssid, Math.round(g.v.reduce((s, v) => s + v, 0) / g.v.length), g.band];
     const id = map.next++;
-    map.points.push({ id, x, y, t: Date.now(), r });
+    map.points.push({ id, x, y, t: Date.now(), r, ...(q ? { q } : {}) });
     selected = id;
     message(`Punkt ${id} zapisany. Przejdź dalej i kliknij następne miejsce.`);
     save(); render();
@@ -195,8 +218,9 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     save(); render();
   }
 
-  function loadPlan(file) {
+  async function loadPlan(file) {
     if (!file) return;
+    await ready;
     if (map.points.length && !confirm('Nowy plan usunie dotychczasowe punkty. Kontynuować?')) return;
     const bad = () => message('Nie udało się otworzyć tego pliku. Użyj obrazu PNG lub JPG, np. zdjęcia albo zrzutu ekranu planu.', true);
     const reader = new FileReader();
@@ -229,26 +253,23 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     paint(heat, 800); g.drawImage(heat, 0, 0, W, H);
     g.font = '600 24px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const p of map.points) {
-      const r = reading(p), x = p.x * W, y = p.y * H;
+      const x = p.x * W, y = p.y * H, short = label(p).split(',')[0];
       g.beginPath(); g.arc(x, y, 36, 0, 7); g.fillStyle = '#fff'; g.fill();
-      g.lineWidth = 6; g.strokeStyle = colorOf(r ? r.rssi : NONE); g.stroke();
-      g.fillStyle = '#191919'; g.fillText(label(r), x, y);
+      g.lineWidth = 6; g.strokeStyle = colorOf(score(p)); g.stroke();
+      g.fillStyle = '#191919'; g.fillText(short, x, y, 62);
     }
     g.textAlign = 'left'; g.font = '600 26px system-ui, sans-serif'; g.fillStyle = '#191919';
-    g.fillText(map.name + ', sieć: ' + $('#mapTarget').selectedOptions[0].textContent, 20, H + 32, W - 40);
+    g.fillText(map.name + (layer === 'signal' ? ', sieć: ' + $('#mapTarget').selectedOptions[0].textContent : ', opóźnienie do routera'), 20, H + 32, W - 40);
     g.font = '22px system-ui, sans-serif';
     let x = 20;
-    for (const [, name, color] of CLASSES) {
+    for (const [, name, color] of classes()) {
       g.fillStyle = color; g.fillRect(x, H + 68, 24, 24); g.fillStyle = '#191919'; g.fillText(name, x + 34, H + 81);
       x += 34 + g.measureText(name).width + 40;
     }
-    const a = document.createElement('a');
     const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
-    a.href = URL.createObjectURL(blob); a.download = 'mapa-' + (map.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'zasiegu') + '.png'; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    await saveFile('mapa-' + (map.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'zasiegu') + '.png', blob);
   }
 
-  $('#legend').innerHTML = CLASSES.map(([min, name, color], i) => `<span><i style="background:${color}"></i>${name} <small>${i === 0 ? 'od 100%' : min === -Infinity ? 'poniżej 50%' : `od ${C.dbmToPercent(min)}%`}</small></span>`).join('');
   $('#plan').onclick = (e) => {
     const m = e.target.closest('.mark');
     if (m) { if (m.dataset.id) { selected = +m.dataset.id; render(); } return; }
@@ -263,6 +284,7 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
   };
   $('#mapPick').onchange = (e) => { use(maps.find((m) => m.id === e.target.value)); render(); };
   $('#mapNew').onclick = async () => {
+    await ready; // inaczej odczyt zapisanych map nadpisałby nową
     const name = await ask('Nazwa nowej mapy, np. Dom parter albo Firma', '');
     if (!name) return;
     const m = empty(name);
@@ -270,10 +292,12 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     message('Nowa mapa gotowa. Wczytaj plan albo mierz na pustej siatce.');
   };
   $('#mapRename').onclick = async () => {
+    await ready;
     const m = map, name = await ask('Nazwa mapy', m.name);
     if (name) { m.name = name; save(); render(); }
   };
   $('#mapDelete').onclick = async () => {
+    await ready;
     if (!confirm(`Usunąć mapę „${map.name}” razem z planem i punktami? Tego nie da się cofnąć.`)) return;
     const gone = map;
     try { await wait((await store('readwrite')).delete(gone.id)); }
@@ -282,8 +306,8 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     if (!maps.length) maps = [empty('Moja mapa')];
     use(maps[0]); render(); message(`Mapa „${gone.name}” usunięta.`);
   };
-  $('#askCancel').onclick = () => $('#ask').close('');
-  $('#mapTarget').onchange = (e) => { map.target = e.target.value; save(); render(); };
+  $('#mapLayer').onchange = (e) => { layer = e.target.value; render(); };
+  $('#mapTarget').onchange = (e) => { if (!map) return; map.target = e.target.value; save(); render(); };
   $('#mapLoad').onclick = () => $('#mapFile').click();
   $('#mapFile').onchange = (e) => { loadPlan(e.target.files[0]); e.target.value = ''; };
   $('#mapClear').onclick = () => {
@@ -291,5 +315,14 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     map.points = []; map.next = 1; selected = null; message(''); save(); render();
   };
   $('#mapPng').onclick = () => exportPng().catch(() => message('Nie udało się zapisać obrazu.', true));
-  return { render, busy: () => !!pending };
+    return {
+    render, busy: () => !!pending,
+    all: async () => { await ready; return maps; },
+    add: async (list) => {
+      await ready;
+      for (const m of list) { await wait((await store('readwrite')).put(m)); maps.push(m); }
+      if (list.length && maps.length > list.length && !maps[0].points.length && !maps[0].img && maps[0].name === 'Moja mapa') use(list[0]);
+      render();
+    },
+  };
 };

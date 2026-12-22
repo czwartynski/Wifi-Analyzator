@@ -145,7 +145,7 @@ async function traffic() {
       out.link = {
         ssid: d.subarray(CONN.ssid + 4, CONN.ssid + 4 + len).toString('utf8'),
         bssid: [...d.subarray(CONN.bssid, CONN.bssid + 6)].map((x) => x.toString(16).padStart(2, '0')).join(':'),
-        rxRate: d.readUInt32LE(CONN.rx) / 1000, txRate: d.readUInt32LE(CONN.tx) / 1000,
+        rssi: d.readUInt32LE(CONN.quality) / 2 - 100, rxRate: d.readUInt32LE(CONN.rx) / 1000, txRate: d.readUInt32LE(CONN.tx) / 1000,
       };
       return out;
     }
