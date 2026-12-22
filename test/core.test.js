@@ -84,3 +84,11 @@ test('interpolacja mapy zasięgu', () => {
   assert.deepStrictEqual(C.interpolate(p, 0.5, 0), { dbm: -60, dist: 0.5 });
   assert.ok(C.interpolate(p, 0.2, 0).dbm > -50);
 });
+test('ucięta ramka, WAPI, OSEN i kanał 80+80', () => {
+  const b = (...x) => Buffer.from(x).toString('base64');
+  assert.strictEqual(D({ privacy: true, ie: b(0, 3, 68, 111, 109, 48, 20, 1, 0) }).security, 'Nieznane');
+  assert.strictEqual(D({ privacy: true, ie: b(0, 3, 68, 111, 109, 48, 20, 1), caps: '[WPA2-PSK-CCMP][ESS]' }).security, 'WPA2');
+  assert.strictEqual(D({ privacy: true, ie: b(68, 2, 1, 0) }).security, 'WAPI'); assert.strictEqual(D({ caps: '[WAPI-WAPI-PSK-SMS4][ESS]' }).security, 'WAPI');
+  assert.match(D({ privacy: true, ie: b(221, 5, 0x50, 0x6f, 0x9a, 0x12, 0) }).security, /^OSEN/);
+  assert.strictEqual(D({ ie: b(61, 4, 36, 1, 0, 0, 192, 3, 3, 42, 155) }).width, 80);
+});

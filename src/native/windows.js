@@ -5,7 +5,7 @@ const koffi = require('koffi');
 const BSS = { size: 360, bssid: 40, rssi: 56, beacon: 66, cap: 88, freq: 92, ieOffset: 352, ieSize: 356, first: 8 };
 const IFACE = { size: 532, desc: 16, state: 528, first: 8 };
 const CONN = { state: 0, ssid: 520, bssid: 560, quality: 576, rx: 580, tx: 584 };
-const ROW2 = { size: 1352, rx: 1208, tx: 1280 };
+const ROW2 = { size: 1352, macLen: 1056, mac: 1060, rx: 1208, tx: 1280 };
 
 let api;
 function load() {
@@ -50,7 +50,7 @@ function fetch(call, sizeOf) {
 function fail(code) {
   if (code === 5) return { code: 'location', message: 'Windows blokuje listę sieci, dopóki usługa lokalizacji jest wyłączona. Włącz lokalizację oraz opcję „Zezwalaj aplikacjom klasycznym na dostęp do lokalizacji”.' };
   if (code === 1062) return { code: 'service', message: 'Usługa Wi-Fi systemu Windows (WLAN AutoConfig) nie działa.' };
-  if (code === 0x80342002) return { code: 'off', message: 'Wi-Fi jest wyłączone. Włącz je i skanuj ponownie.' };
+  if (code >>> 0 === 0x80342002) return { code: 'off', message: 'Wi-Fi jest wyłączone. Włącz je i skanuj ponownie.' };
   return { code: 'system', message: 'Windows zwrócił błąd ' + code + ' przy odczycie sieci Wi-Fi.' };
 }
 
@@ -110,6 +110,10 @@ async function scan() {
   // Sterownik ma maksymalnie 4 s na zakończenie skanowania.
   if (started.some((c) => c === 0)) await new Promise((r) => setTimeout(r, scanWait));
 
+  // Żadna karta nie zaczęła skanu: lista z systemu może być stara.
+  const stale = started.every((c) => c !== 0);
+  if (stale && started.some((c) => c >>> 0 === 0x80342002)) return { networks: [], error: fail(0x80342002) };
+
   const best = new Map();
   let error = null, ok = false;
   for (const i of ifs.list) {
@@ -118,13 +122,15 @@ async function scan() {
     ok = true;
     for (const n of parseBssList(r.data)) {
       // Ten sam MAC na dwóch częstotliwościach zostaje osobno: interfejs sprawdza, czy to nie kopia.
-      const key = n.bssid + '@' + n.freq, old = best.get(key);
+      // Otwarta kopia na tym samym kanale też musi zostać osobno.
+      const key = n.bssid + '@' + n.freq + '@' + n.privacy, old = best.get(key);
       const top = !old || n.rssi > old.rssi ? n : old;
       top.ssid = top.ssid || n.ssid || (old ? old.ssid : ''); // wpis ukryty i nazwany mogą dotyczyć jednego nadajnika
       best.set(key, top);
     }
   }
-  return { networks: [...best.values()], error: ok ? null : error, iface: ifs.list.map((i) => i.name).join(', ') };
+  if (ok && stale && !best.size) { error = fail(started[0]); ok = false; }
+  return { networks: [...best.values()], stale, error: ok ? null : error, iface: ifs.list.map((i) => i.name).join(', ') };
 }
 
 async function traffic() {
@@ -137,7 +143,7 @@ async function traffic() {
     if (api.guidToLuid(i.guid, luid)) continue;
     luid.copy(row, 0);
     if (api.ifEntry(row)) continue;
-    const out = { iface: i.name, rx: Number(row.readBigUInt64LE(ROW2.rx)), tx: Number(row.readBigUInt64LE(ROW2.tx)), link: null };
+    const out = { iface: i.name, rx: Number(row.readBigUInt64LE(ROW2.rx)), tx: Number(row.readBigUInt64LE(ROW2.tx)), mac: row.readUInt32LE(ROW2.macLen) === 6 ? [...row.subarray(ROW2.mac, ROW2.mac + 6)].map((x) => x.toString(16).padStart(2, '0')).join(':') : null, link: null };
     const size = Buffer.alloc(4);
     const c = fetch((d) => api.query(handle, i.guid, 7, null, size, d, null), () => size.readUInt32LE(0));
     if (!c.code && c.data.length >= CONN.tx + 4 && c.data.readUInt32LE(CONN.state) === 1) {
@@ -145,7 +151,7 @@ async function traffic() {
       out.link = {
         ssid: d.subarray(CONN.ssid + 4, CONN.ssid + 4 + len).toString('utf8'),
         bssid: [...d.subarray(CONN.bssid, CONN.bssid + 6)].map((x) => x.toString(16).padStart(2, '0')).join(':'),
-        rssi: d.readUInt32LE(CONN.quality) / 2 - 100, rxRate: d.readUInt32LE(CONN.rx) / 1000, txRate: d.readUInt32LE(CONN.tx) / 1000,
+        rssi: Math.round(d.readUInt32LE(CONN.quality) / 2 - 100), rxRate: d.readUInt32LE(CONN.rx) / 1000, txRate: d.readUInt32LE(CONN.tx) / 1000,
       };
       return out;
     }

@@ -46,3 +46,7 @@ test('zaufanie wygasa po zmianie zabezpieczeń i nie ukrywa kopii MAC', () => {
   const c = ap('Dom', 'WPA2', { clone: true });
   assert.deepStrictEqual(level([c], { trusted: { [c.bssid]: 'WPA2' } }), ['high']);
 });
+test('numery fabryczne to nie podmiana liter, a rzadkie homoglify tak', () => {
+  assert.notStrictEqual(level([ap('TP-Link_8A10', 'WPA2'), ap('TP-Link_BA10', 'Otwarta')])[1], 'high');
+  for (const x of ['\u0501om Nowak', 'Dom N\u0585wak', 'Dom\u3164 Nowak']) assert.strictEqual(level([ap('dom Nowak', 'WPA2'), ap(x, 'Otwarta')])[1], 'high', x);
+});

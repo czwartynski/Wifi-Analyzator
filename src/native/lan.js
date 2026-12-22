@@ -1,6 +1,6 @@
 'use strict';
 /* Urządzenia w sieci lokalnej i pomiar opóźnień (Windows i macOS, tylko narzędzia systemowe). */
-const os = require('os'), path = require('path'), dgram = require('dgram'), net = require('net'), http = require('http'), { Resolver } = require('dns').promises;
+const os = require('os'), path = require('path'), dgram = require('dgram'), net = require('net'), { Resolver } = require('dns').promises;
 const { execFile } = require('child_process');
 
 const win = process.platform === 'win32';
@@ -39,7 +39,15 @@ function parsePing(text, sent) {
   return { sent, times: times.slice(0, sent) };
 }
 
-const gateway = async () => parseGateway(win ? await run(sys('route.exe'), ['print', '-4', '0.0.0.0']) : await run('/sbin/route', ['-n', 'get', 'default']));
+/* Trasa domyślna: adres routera oraz karta, przez którą idzie ruch. Przy kilku wygrywa najniższa metryka. */
+function parseRoute(text) {
+  const gw = parseGateway(text), mac = text.match(/interface:\s*(\S+)/);
+  if (mac || !gw) return { gw, iface: mac ? mac[1] : null, address: null };
+  const rows = [...text.matchAll(/^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d+(?:\.\d+){3})\s+(\d+(?:\.\d+){3})\s+(\d+)/gm)].sort((a, b) => a[3] - b[3]);
+  return rows.length ? { gw: rows[0][1], iface: null, address: rows[0][2] } : { gw, iface: null, address: null };
+}
+const route = async () => parseRoute(win ? await run(sys('route.exe'), ['print', '-4', '0.0.0.0']) : await run('/sbin/route', ['-n', 'get', 'default']));
+const gateway = async () => (await route()).gw;
 
 function ownAddress(gw) {
   const all = Object.values(os.networkInterfaces()).flat().filter((i) => i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.'));
@@ -69,6 +77,7 @@ async function hostName(ip, gw) {
 async function devices() {
   const gw = await gateway(), me = ownAddress(gw);
   if (!me) return { error: 'Brak połączenia z siecią lokalną.', devices: [] };
+  if (!isLocal(me.address)) return { error: 'Ten komputer ma publiczny adres IP, więc nie sprawdzam sąsiednich adresów. To nie jest sieć domowa.', devices: [] };
   const prefix = Number(me.cidr.split('/')[1]), hosts = hostsOf(me.address, prefix).filter((ip) => ip !== me.address);
   // Pusty pakiet do każdego adresu zmusza system do ustalenia MAC przez ARP.
   const sock = dgram.createSocket('udp4');
@@ -102,13 +111,15 @@ async function networkKey() {
 
 /* Dane do ochrony połączenia: wyłącznie tablice systemu, nic nie wysyła. */
 async function networkInfo() {
-  const gw = await gateway();
+  const { gw, iface, address } = await route();
   if (!gw) return null; // brak sieci albo cały ruch idzie przez VPN
   const arp = parseArp(await run(win ? sys('arp.exe') : '/usr/sbin/arp', win ? ['-a'] : ['-an'])), mac = arp.get(gw) || null;
+  // Po tym interfejs poznaje, czy ruch idzie przez Wi-Fi, czy np. kablem.
+  const card = Object.entries(os.networkInterfaces()).flatMap(([name, l]) => l.map((i) => ({ name, ...i }))).find((i) => i.family === 'IPv4' && (iface ? i.name === iface : i.address === address));
   let dns = [];
   // Nowy Resolver za każdym razem czyta aktualne ustawienia systemu. IPv6 pomijamy, bo dostawcy często go zmieniają.
   try { dns = new Resolver().getServers().filter(isIp).filter((ip) => !ip.startsWith('127.')); } catch (e) { /* bez DNS */ }
-  return { gateway: gw, gatewayMac: mac, same: mac ? [...arp].filter(([ip, m]) => m === mac && ip !== gw).map(([ip]) => ip) : [], dns };
+  return { gateway: gw, gatewayMac: mac, same: mac ? [...arp].filter(([ip, m]) => m === mac && ip !== gw).map(([ip]) => ip) : [], dns, iface: iface || (card && card.name) || null, mac: (card && card.mac) || null };
 }
 
 const PORTS = [21, 22, 23, 80, 139, 443, 445, 7547, 8080, 8443];
@@ -120,13 +131,19 @@ const probe = (host, port) => new Promise((ok) => {
   s.on('connect', () => end('open'));
   s.on('error', (e) => end(e.code === 'ECONNREFUSED' ? 'closed' : e.code === 'EHOSTUNREACH' || e.code === 'EACCES' || e.code === 'EPERM' ? 'blocked' : 'silent'));
 });
-/* Jedno zapytanie o stronę główną panelu: szyfruje, przekierowuje czy nie? Treści nie czytamy. */
+/* Jedno zapytanie o stronę główną panelu: szyfruje, przekierowuje czy nie? Zwykłe gniazdo, bo tanie routery odpowiadają niezgodnie z HTTP. */
 const panel = (host, port) => new Promise((ok) => {
-  const r = http.get({ host, port, path: '/', timeout: 3000, agent: false }, (res) => {
-    res.destroy();
-    ok(res.statusCode >= 300 && res.statusCode < 400 && /^https:/i.test(res.headers.location || '') ? 'redirect' : 'plain');
-  });
-  r.on('timeout', () => r.destroy()); r.on('error', () => ok(null));
+  const s = net.connect({ host, port });
+  let head = '';
+  const end = () => {
+    clearTimeout(t); s.destroy();
+    if (!/^HTTP\//.test(head)) return ok(null);
+    ok(/^HTTP\/\S+ 3\d\d/.test(head) && /^location:\s*https:/im.test(head.split(/\r?\n\r?\n/)[0]) ? 'redirect' : 'plain');
+  };
+  const t = setTimeout(end, 3000);
+  s.on('connect', () => s.write(`GET / HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`));
+  s.on('data', (d) => { head += d.toString('latin1'); if (head.length > 4096 || /\r?\n\r?\n/.test(head)) end(); });
+  s.on('error', end); s.on('close', end);
 });
 const upnp = (host) => new Promise((ok) => {
   const s = dgram.createSocket('udp4'), end = (v) => { clearTimeout(t); try { s.close(); } catch (e) { /* zamknięte */ } ok(v); };
@@ -157,4 +174,4 @@ async function ping(target, count) {
   return { host, ...parsePing(text, n) };
 }
 
-module.exports = { devices, networkKey, networkInfo, routerCheck, ping, parseArp, parseGateway, parsePing, hostsOf, ownAddress };
+module.exports = { devices, networkKey, networkInfo, routerCheck, ping, parseArp, parseGateway, parseRoute, parsePing, hostsOf, ownAddress };

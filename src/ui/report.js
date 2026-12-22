@@ -72,7 +72,7 @@ figure{margin:8pt 0}figure img{display:block;max-width:100%;max-height:105mm;bor
     if (rest.length) h += `<h2>Opóźnienie do routera</h2>${rest.map(figure).join('')}`;
     if (d.mapsSkipped) h += `<p class="m">Pominięto mapy ponad limit 30 obrazów: ${d.mapsSkipped}. Wybierz mniej sieci lub map, aby je zobaczyć.</p>`;
     if (d.channels) h += `<h2>Zajętość kanałów w okolicy</h2><p class="m">Liczy wszystkie słyszalne sieci, także spoza raportu.</p>${table(['Pasmo', 'Słyszalne nadajniki', 'Najmniej zakłócany kanał'], d.channels.map((r) => r.map(esc)))}`;
-    if (d.devices) h += `<h2>Urządzenia w sieci${d.devices.label ? ' „' + esc(d.devices.label) + '”' : ''}</h2>${table(['Urządzenie', 'IP', 'MAC', 'Producent', 'Widziane'], d.devices.rows.map((r) => r.map(esc)))}`;
+    if (d.devices) h += `<h2>Urządzenia w sieci${d.devices.label ? ' „' + esc(d.devices.label) + '”' : ''}</h2>${table(['Urządzenie', 'IP', 'MAC', 'Producent', 'Widziane'], d.devices.rows.map((r) => r.map((c, i) => (i === 1 || i === 2 ? `<span class="mac">${esc(c)}</span>` : esc(c)))))}`;
     h += '<p class="m" style="margin-top:18pt">Moc sygnału zależy od miejsca i chwili pomiaru. Ostrzeżenia o podejrzanych sieciach są przypuszczeniem, a nie dowodem. Ocena od A do F obejmuje tylko to, co aplikacja potrafi sprawdzić, i nie zastępuje audytu. Kolory na mapach między punktami są szacunkiem.</p>';
     return `<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>${esc(d.title)}</title><style>${CSS}</style></head><body>${h}</body></html>`;
   }

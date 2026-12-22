@@ -20,8 +20,12 @@
 
   function inspect() {
     const l = S.link, ap = l && aps.get(C.normalizeMac(l.bssid)), name = l && (l.ssid || (ap && ap.ssid));
-    if (name && !guard.mine.includes(name)) { guard.mine = [...guard.mine, name].slice(-50); saveGuard(); }
-    const found = G.inspect([...aps.values()], guard);
+    let found = G.inspect([...aps.values()], guard);
+    // Do "moich sieci" trafia tylko nadajnik, który nie wygląda na podróbkę.
+    if (name && ap && !guard.mine.includes(name) && (found.get(ap.bssid) || {}).level !== 'high') {
+      guard.mine = [...guard.mine, name].slice(-50); saveGuard();
+      found = G.inspect([...aps.values()], guard);
+    }
     let n = 0;
     for (const a of aps.values()) { a.alert = found.get(a.bssid) || null; if (a.alert && !isStale(a)) n++; }
     $('#suspects').textContent = `Podejrzane (${n})`;
@@ -175,7 +179,7 @@
       if (th.dataset.sort === S.sort) th.setAttribute('aria-sort', S.dir > 0 ? 'ascending' : 'descending');
       else th.removeAttribute('aria-sort');
     });
-    $('#sort').value = S.sort;
+    $('#sort').value = S.sort === 'rssi' ? 'percent' : S.sort;
   }
 
   /* Wykres liniowy: series = [{ cls, pts: [[t, v]] }]; dymek pokazuje najbliższy pomiar. */
@@ -371,15 +375,15 @@
   let repGroups = new Map(), repMaps = [];
   const repTitleOf = () => {
     const keys = repPicked();
-    return keys.length === 1 ? 'Raport sieci ' + nameOf(repGroups.get(keys[0])[0]) : 'Raport sieci Wi-Fi';
+    return keys.length === 1 ? 'Raport sieci ' + ((a) => (a.ssid ? nameOf(a) : 'ukrytej ' + a.bssid))(repGroups.get(keys[0])[0]) : 'Raport sieci Wi-Fi';
   };
   const repPicked = () => [...document.querySelectorAll('#repNets input:checked')].map((i) => [...repGroups.keys()][+i.value]);
-  let repOwnTitle = false;
+  let repOwnTitle = false, repSaving = false, repOpen = 0;
   function repUpdate() {
     if (!repOwnTitle) $('#repTitle').value = repTitleOf();
     const none = !repPicked().length;
-    $('#repPdf').disabled = $('#repCsv').disabled = none;
-    $('#repMsg').textContent = none ? 'Zaznacz co najmniej jedną sieć.' : '';
+    $('#repPdf').disabled = none || repSaving; $('#repCsv').disabled = none;
+    $('#repMsg').textContent = none ? 'Zaznacz co najmniej jedną sieć.' : repSaving ? 'Przygotowuję raport…' : '';
   }
   async function openReport(ap) {
     // Zdjęcie danych z chwili otwarcia, żeby kolejne skany nie zmieniały listy pod ręką.
@@ -394,7 +398,7 @@
     const extra = tools.reportData();
     $('#repTestBox').hidden = !extra.test; $('#repTest').checked = !!extra.test;
     $('#repDevBox').hidden = !extra.devices; $('#repDev').checked = false;
-    repOwnTitle = false; $('#repNote').value = '';
+    repOwnTitle = false; $('#repNote').value = ''; repOpen++;
     repUpdate(); $('#rep').showModal();
   }
   const repName = () => ($('#repTitle').value.trim() || 'Raport').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'raport';
@@ -426,18 +430,28 @@
   $('#repCancel').onclick = () => $('#rep').close();
   $('#repCsv').onclick = async () => { await saveFile(repName() + '.csv', new Blob([C.toCsv(repPicked().flatMap((k) => repGroups.get(k)))], { type: 'text/csv' })); $('#rep').close(); };
   $('#repPdf').onclick = async () => {
-    $('#repPdf').disabled = true; $('#repMsg').textContent = 'Przygotowuję raport…';
+    if (repSaving) return;
+    const mine = repOpen, here = () => mine === repOpen && $('#rep').open; // okno mogło zostać zamknięte i otwarte od nowa
+    let text = '';
+    repSaving = true; repUpdate();
     try {
       const r = await bridge.savePdf(repName() + '.pdf', await reportHtml());
       if (r && r.error) throw new Error(r.error);
-      if (r && r.canceled) $('#repMsg').textContent = ''; else $('#rep').close();
-    } catch (e) { $('#repMsg').textContent = 'Nie udało się zapisać raportu: ' + e.message; }
-    $('#repPdf').disabled = false;
+      if (!(r && r.canceled) && here()) $('#rep').close();
+    } catch (e) { text = 'Nie udało się zapisać raportu: ' + e.message; }
+    repSaving = false; repUpdate();
+    if (text && here()) $('#repMsg').textContent = text;
   };
 
   const tools = window.initTools({
     report: (a) => openReport(a), isStale: (a) => isStale(a),
     core: C, watch: window.WifiWatch, bridge, aps, esc, plural, time, patch, ask, nameOf, linked, saveFile, scan, render, map, suffix,
+    // Windows podaje MAC karty, macOS jej nazwę; bez tych danych zakładamy, że ruch idzie przez Wi-Fi.
+    viaWifi: (r) => {
+      const w = S.last;
+      if (!w || !r.iface) return true;
+      return w.mac ? !r.mac || C.normalizeMac(r.mac) === C.normalizeMac(w.mac) : !/^en\d+$/.test(w.iface) || r.iface === w.iface;
+    },
     link: () => S.link, tab: () => S.tab, select: (m) => select(m), deviceInterval: 300000,
     visibility: (h) => { S.bg = h; if (!h) loop(); },
   });

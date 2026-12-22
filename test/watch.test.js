@@ -48,19 +48,39 @@ test('urządzenia: pierwszy raz bez alarmu, potem tylko nowe', () => {
   assert.strictEqual(net.dev.A.ip, '2'); assert.strictEqual(net.dev.A.first, 1); assert.strictEqual(net.dev.B.ok, false);
   assert.deepStrictEqual(W.mergeDevices(net, [{ ip: '3', mac: 'B' }], 3), []);
 });
+const K = '50:C7:BF:00:00:09';
 test('kopia: zapis i odczyt, obce pliki, złośliwe pola', () => {
   const m = { id: 'abc12345', name: 'Dom', created: 5, img: 'data:image/jpeg;base64,AAAA', w: 4, h: 3, next: 2, target: 's:Dom', points: [{ id: 1, x: 0.5, y: 0.5, t: 9, name: 'Salon', r: { '50:C7:BF:00:00:01': ['Dom', -50, '5'] }, q: { ms: 3, loss: 0 } }] };
-  const back = W.readBackup(W.makeBackup([m], { k: { label: 'Dom', watch: true, dev: { '50:C7:BF:00:00:01': { name: 'TV', ok: true, first: 1, last: 2, ip: '1.1.1.1', host: '' } } } }));
-  assert.deepStrictEqual(back.maps[0].points, m.points); assert.strictEqual(back.maps[0].img, m.img); assert.strictEqual(back.devices.k.dev['50:C7:BF:00:00:01'].name, 'TV');
-  assert.strictEqual(back.devices.k.watch, false); // pilnowanie włącza się świadomie na każdym urządzeniu
+  const back = W.readBackup(W.makeBackup([m], { [K]: { label: 'Dom', watch: true, dev: { '50:C7:BF:00:00:01': { name: 'TV', ok: true, first: 1, last: 2, ip: '1.1.1.1', host: '' } } } }));
+  assert.deepStrictEqual(back.maps[0].points, m.points); assert.strictEqual(back.maps[0].img, m.img); assert.strictEqual(back.devices[K].dev['50:C7:BF:00:00:01'].name, 'TV');
+  assert.strictEqual(back.devices[K].watch, false); // pilnowanie włącza się świadomie na każdym urządzeniu
   for (const bad of ['x', '{}', '[]', 'null', '{"format":"wifi-analizator-kopia","version":9,"maps":[]}']) assert.throws(() => W.readBackup(bad));
   const evil = W.readBackup(JSON.stringify({ format: 'wifi-analizator-kopia', version: 1, maps: [{ id: '"><img>', img: 'https://zly.pl/x.png', points: [{ id: '1"', x: 0, y: 0, r: {} }, { id: 2, x: 5, y: 0, r: {} }, null] }, null] })).maps;
   assert.strictEqual(evil.length, 1); assert.match(evil[0].id, /^[a-z0-9]+$/); assert.strictEqual(evil[0].img, null); assert.strictEqual(evil[0].points.length, 0);
 });
 test('import nie nadpisuje i nie mnoży', () => {
-  const m = { id: 'abc12345', name: 'Dom', img: null, points: [] }, changed = { ...m, points: [{ id: 1 }] };
+  const m = { id: 'abc12345', name: 'Dom', img: null, points: [] }, changed = { ...m, points: [{ id: 1, x: 0.1, y: 0.2, t: 5, r: { B: ['Dom', -50, '5'], A: ['Dom', -60, '5'] } }] };
   assert.deepStrictEqual(W.planImport([m], [m]), { add: [], same: 1 });
   const r = W.planImport([m], [changed]); assert.strictEqual(r.add[0].name, 'Dom (z kopii)'); assert.notStrictEqual(r.add[0].id, m.id);
   assert.deepStrictEqual(W.planImport([m, r.add[0]], [changed]), { add: [], same: 1 });
+  // Inna kolejność pól to ta sama mapa, a długa nazwa ucięta do 60 znaków nie mnoży kopii.
+  const p = changed.points[0], turned = { ...changed, points: [{ r: { A: p.r.A, B: p.r.B }, t: 5, y: 0.2, x: 0.1, id: 1 }] };
+  assert.deepStrictEqual(W.planImport([changed], [turned]), { add: [], same: 1 });
+  const long = { ...m, name: 'N'.repeat(60) }, l2 = { ...changed, name: long.name }, once = W.planImport([long], [l2]);
+  assert.deepStrictEqual(W.planImport([long, once.add[0]], [l2]), { add: [], same: 1 });
+});
+test('kopia: limity i nietypowe klucze', () => {
+  const pt = (id) => ({ id, x: 0.5, y: 0.5, r: {} }), f = { format: 'wifi-analizator-kopia', version: 1 };
+  const b = W.readBackup(JSON.stringify({ ...f, maps: [{ name: 'X', w: 1, h: 10000, points: Array.from({ length: 5000 }, (_, i) => pt(i + 1)) }], devices: { constructor: { dev: { '1.1.1.1': { name: 'a' } } }, '192.168.1.1|Dom': { label: 'Dom', dev: {} } } }));
+  assert.strictEqual(b.maps[0].points.length, 1000); assert.deepStrictEqual([b.maps[0].w, b.maps[0].h], [4, 3]); assert.deepStrictEqual(Object.keys(b.devices), ['192.168.1.1|Dom']);
+});
+test('powtórne zgłoszenie dopiero po przerwie', () => {
+  const r = W.createRepeat(100); assert.deepStrictEqual([r('a', 0), r('a', 90), r('a', 180), r('b', 180), r('a', 300)], [true, false, false, true, true]);
+});
+test('trasa domyślna: karta i najniższa metryka', () => {
+  assert.deepStrictEqual(L.parseRoute('    gateway: 192.168.1.1\n  interface: en0\n'), { gw: '192.168.1.1', iface: 'en0', address: null });
+  const w = '  0.0.0.0          0.0.0.0      192.168.0.1     192.168.0.12     50\r\n  0.0.0.0          0.0.0.0      10.0.0.1     10.0.0.5     25\r\n';
+  assert.deepStrictEqual(L.parseRoute(w), { gw: '10.0.0.1', iface: null, address: '10.0.0.5' });
+  assert.strictEqual(L.parseRoute('interface: utun3').gw, null);
 });
 test('dźwięk przyspiesza z mocą', () => { assert.ok(W.beepGap(0) > W.beepGap(50) && W.beepGap(50) > W.beepGap(100) && W.beepGap(100) >= 100); });

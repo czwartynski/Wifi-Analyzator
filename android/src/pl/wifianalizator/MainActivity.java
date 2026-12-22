@@ -126,7 +126,7 @@ public class MainActivity extends Activity {
             reply(list, null, null);
         } catch (SecurityException e) {
             reply(null, "location", "Android odmówił dostępu do listy sieci. Sprawdź zgodę na lokalizację.");
-        } catch (JSONException e) {
+        } catch (JSONException | RuntimeException e) {
             reply(null, "system", "Nie udało się odczytać listy sieci.");
         }
     }
@@ -143,7 +143,7 @@ public class MainActivity extends Activity {
         if (r.channelWidth >= 0 && r.channelWidth < widths.length) o.put("width", widths[r.channelWidth]);
         if (r.centerFreq0 > 0) o.put("centerFreq", r.channelWidth == ScanResult.CHANNEL_WIDTH_160MHZ && r.centerFreq1 > 0 ? r.centerFreq1 : r.centerFreq0);
         String caps = r.capabilities == null ? "" : r.capabilities;
-        o.put("privacy", caps.contains("WEP") || caps.contains("WPA") || caps.contains("RSN") || caps.contains("SAE"));
+        o.put("privacy", caps.contains("WEP") || caps.contains("WPA") || caps.contains("RSN") || caps.contains("SAE") || caps.contains("WAPI") || caps.contains("OSEN"));
         o.put("caps", caps);
         if (Build.VERSION.SDK_INT >= 30) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -191,7 +191,7 @@ public class MainActivity extends Activity {
             String ssid = info.getSSID();
             if (ssid == null || ssid.equals("<unknown ssid>")) ssid = "";
             else if (ssid.length() > 1 && ssid.startsWith("\"") && ssid.endsWith("\"")) ssid = ssid.substring(1, ssid.length() - 1);
-            JSONObject link = new JSONObject().put("ssid", ssid).put("bssid", info.getBSSID()).put("txRate", info.getLinkSpeed()).put("rssi", info.getRssi());
+            JSONObject link = new JSONObject().put("ssid", ssid).put("bssid", info.getBSSID()).put("txRate", Math.max(0, info.getLinkSpeed())).put("rssi", info.getRssi());
             if (Build.VERSION.SDK_INT >= 29 && info.getRxLinkSpeedMbps() > 0) link.put("rxRate", info.getRxLinkSpeedMbps());
             o.put("link", link);
         }

@@ -18,7 +18,8 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
   // Widok = mapa, warstwa i sieć. Raport rysuje własne widoki bez zmieniania tego, co na ekranie.
   const here = () => ({ m: map, l: layer, t: map.target });
   const classes = (w = here()) => (w.l === 'signal' ? CLASSES : DELAYS);
-  const colorOf = (v, w) => (v == null ? '#888888' : classes(w).find((c) => v >= c[0])[2]);
+  // Zaokrąglenie: błąd obliczeń nie może przerzucać wartości z samej granicy raz do jednej, raz do drugiej klasy.
+  const colorOf = (v, w) => (v == null ? '#888888' : classes(w).find((c) => Math.round(v * 1e6) / 1e6 >= c[0])[2]);
   const empty = (name) => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, created: Date.now(), img: null, w: 4, h: 3, points: [], next: 1, target: null });
   let maps = [], map = null, pending = null, selected = null;
 
@@ -46,8 +47,8 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
   const nameOf = (p) => p.name || 'Punkt ' + p.id;
 
   function message(text, bad) { const m = $('#mapMsg'); m.textContent = text || ''; m.classList.toggle('bad', !!bad); }
-  async function save() {
-    try { await wait((await store('readwrite')).put(map)); }
+  async function save(m = map) {
+    try { await wait((await store('readwrite')).put(m)); }
     catch (e) { message('Nie udało się zapisać mapy na dysku. Zniknie po zamknięciu aplikacji.', true); }
   }
 
@@ -135,7 +136,7 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     $('#mapPick').innerHTML = maps.map((m) => `<option value="${m.id}">${esc(m.name)} (${plural(m.points.length, 'punkt', 'punkty', 'punktów')})</option>`).join('');
     $('#mapPick').value = map.id;
     // Podczas pomiaru nie można zmienić mapy, bo punkt trafiłby na inną.
-    for (const id of ['mapPick', 'mapNew', 'mapDelete', 'mapLoad']) $('#' + id).disabled = !!pending;
+    for (const id of ['mapPick', 'mapNew', 'mapDelete', 'mapLoad', 'backupLoad']) $('#' + id).disabled = !!pending;
     renderSelect();
     const plan = $('#plan');
     plan.style.aspectRatio = `${map.w} / ${map.h}`;
@@ -146,8 +147,8 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     if (map.img && im.src !== map.img) im.src = map.img;
     paint($('#heat'), 360);
     $('#marks').innerHTML = map.points.map((p) => {
-      return `<button class="mark${p.id === selected ? ' sel' : ''}" data-id="${p.id}" style="left:${p.x * 100}%;top:${p.y * 100}%;border-color:${colorOf(score(p))}" title="${esc(nameOf(p))}" aria-label="${esc(nameOf(p))}: ${label(p)}">${label(p)}</button>`;
-    }).join('') + (pending ? `<span class="mark pending" style="left:${pending.x * 100}%;top:${pending.y * 100}%">mierzę…</span>` : '');
+      return `<button class="mark${p.id === selected ? ' sel' : ''}" data-id="${p.id}" style="${spot(p, label(p).length * 4 + 12)};border-color:${colorOf(score(p))}" title="${esc(nameOf(p))}" aria-label="${esc(nameOf(p))}: ${label(p)}">${label(p)}</button>`;
+    }).join('') + (pending ? `<span class="mark pending" style="${spot(pending, 46)}">mierzę…</span>` : '');
     const rows = map.points.map((p) => ({ p, r: reading(p) })).sort((a, b) => (score(a.p) ?? 1) - (score(b.p) ?? 1));
     $('#mapRows').innerHTML = rows.map(({ p, r }) => `<tr class="${p.id === selected ? 'sel' : ''}" data-id="${p.id}"><td>${esc(nameOf(p))}</td><td>${label(p)}</td><td class="num">${r ? r.rssi + ' dBm' : '–'}</td><td class="mac">${r ? r.mac : '–'}</td><td>${r ? bandLabel(r.band) : '–'}</td><td>${new Date(p.t).toLocaleDateString('pl-PL')} ${time(p.t)}</td><td><button data-name="${p.id}" aria-label="Nazwij punkt ${p.id}">Nazwij</button> <button data-del="${p.id}" aria-label="Usuń punkt ${p.id}">Usuń</button></td></tr>`).join('');
     $('#mapTable').hidden = !rows.length;
@@ -156,19 +157,22 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
       (layer === 'signal'
         ? (weak ? `Słaby sygnał: ${plural(weak, 'punkt', 'punkty', 'punktów')} z ${known.length}.` : 'We wszystkich punktach sygnał jest co najmniej dobry.')
         : (weak ? `Za duże opóźnienie lub straty: ${plural(weak, 'punkt', 'punkty', 'punktów')} z ${known.length}.` : 'We wszystkich zmierzonych punktach opóźnienie jest w porządku.'));
-    $('#mapNet').hidden = layer !== 'signal';
+    $('#mapNet').hidden = layer !== 'signal'; $('#mapCol').textContent = layer === 'signal' ? 'Sygnał' : 'Opóźnienie';
     drawLegend();
     $('#mapHint').hidden = map.points.length >= 3;
     $('#mapClear').disabled = !map.points.length || !!pending;
     $('#mapPng').disabled = !map.points.length;
   }
 
+  // Etykieta przy krawędzi planu przesuwa się do środka, żeby była cała widoczna.
+  const spot = (p, half) => `left:clamp(${half}px,${p.x * 100}%,calc(100% - ${half}px));top:clamp(14px,${p.y * 100}%,calc(100% - 14px))`;
   function drawLegend() {
     $('#legend').innerHTML = classes().map(([min, name, color], i) => `<span><i style="background:${color}"></i>${name}${layer === 'signal' ? ` <small>${i === 0 ? 'od 100%' : min === -Infinity ? 'poniżej 50%' : `od ${C.dbmToPercent(min)}%`}</small>` : ''}</span>`).join('');
   }
 
   async function measure(x, y) {
     if (pending || !map) return;
+    const m = map;
     pending = { x, y }; selected = null;
     message(SCANS > 1 ? 'Stój w miejscu, pomiar trwa około 10 sekund.' : 'Stój w miejscu, trwa pomiar.');
     render();
@@ -206,11 +210,11 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     }
     const r = {};
     for (const [mac, g] of got) r[mac] = [g.ssid, Math.round(g.v.reduce((s, v) => s + v, 0) / g.v.length), g.band];
-    const id = map.next++;
-    map.points.push({ id, x, y, t: Date.now(), r, ...(q ? { q } : {}) });
+    const id = m.next++;
+    m.points.push({ id, x, y, t: Date.now(), r, ...(q ? { q } : {}) });
     selected = id;
     message(`Punkt ${id} zapisany. Przejdź dalej i kliknij następne miejsce.`);
-    save(); render();
+    save(m); render();
   }
 
   function remove(id) {

@@ -46,6 +46,35 @@ test('wspólny MAC przy pierwszym sprawdzeniu zgłaszany aż do zgody', () => {
   assert.strictEqual(S.checkNet(m, M1, i).length, 1); assert.strictEqual(S.checkNet(m, M1, i).length, 1);
   S.acceptNet(m, M1, i, 'router'); assert.deepStrictEqual(S.checkNet(m, M1, i), []);
 });
+test('zgoda dotyczy poziomu, nie wszystkiego', () => {
+  const m = S.empty(), a = (s) => ap({ ssid: 'Stara', security: s });
+  S.acceptLink(m, a('WPA/WPA2')); assert.deepStrictEqual(S.checkLink(m, a('WPA/WPA2')), []);
+  assert.deepStrictEqual(ids(S.checkLink(m, a('Otwarta'))), ['weaker:high']); assert.deepStrictEqual(ids(S.checkLink(m, a('WEP (niebezpieczne)'))), ['weaker:high']);
+  S.checkLink(m, a('WPA2')); S.checkLink(m, a('WPA2')); assert.deepStrictEqual(ids(S.checkLink(m, a('Otwarta'))), ['weaker:high']);
+});
+test('sieć o nazwie jak wbudowane pole obiektu', () => {
+  for (const ssid of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    let m = S.empty(); assert.deepStrictEqual(S.checkLink(m, ap({ ssid })), []);
+    m = S.restore(JSON.parse(JSON.stringify(m))); assert.deepStrictEqual(ids(S.checkLink(m, ap({ ssid, security: 'Otwarta' }))), ['weaker:high'], ssid);
+  }
+});
+test('pamięć z wersji 1.5.0', () => {
+  const m = S.restore({ ssids: { Dom: { best: 2, okWeak: true, aps: { [M1]: 'WPA2' } } }, nets: { [M1 + '|192.168.1.1']: { mac: 'A', dns: ['192.168.1.1'], same: true } } });
+  assert.deepStrictEqual(ids(S.checkLink(m, ap({ security: 'Otwarta' }))), ['weaker:high']);
+  assert.deepStrictEqual(S.checkNet(m, M1, info(), undefined, 'Dom'), []);
+});
+test('fałszywy DHCP: inny adres routera w znanej sieci', () => {
+  const m = S.empty(), rogue = info({ gateway: '10.0.0.1', gatewayMac: 'Z', dns: ['10.0.0.1'] }), go = (b, i) => ids(S.checkNet(m, b, i, undefined, 'Dom'));
+  go(M1, info()); assert.deepStrictEqual(go(M1, rogue), ['router:high', 'dns:medium']); assert.deepStrictEqual(go(M1, rogue), ['router:high', 'dns:medium'], 'nie uczy się sam');
+  // Drugi nadajnik tej samej sieci: ten sam router bez uwag, obcy router zgłoszony.
+  assert.deepStrictEqual(go(M2, info())  , []); assert.deepStrictEqual(go(X, info({ gatewayMac: 'Z' })), ['router:medium']);
+  S.acceptNet(m, M1, rogue, 'dns', 'Dom'); assert.deepStrictEqual(go(M1, rogue), ['router:high']);
+  S.acceptNet(m, M1, rogue, 'router', 'Dom'); assert.deepStrictEqual(go(M1, rogue), []); assert.deepStrictEqual(go(M1, info()), []);
+});
+test('zgoda na wspólny MAC dotyczy konkretnych adresów', () => {
+  const m = S.empty(), i = info({ same: ['192.168.1.9'] }); S.acceptNet(m, M1, i, 'router');
+  assert.deepStrictEqual(ids(S.checkNet(m, M1, info({ same: ['192.168.1.9', '192.168.1.66'] }))), ['same:medium']);
+});
 test('ocena routera', () => {
   const all = (s, o) => ({ ports: { 21: s, 22: s, 23: s, 80: s, 139: s, 443: s, 445: s, 7547: s, 8080: s, 8443: s, ...o }, http: null, upnp: false });
   assert.strictEqual(S.routerReport(all('silent'), null).answered, false);
@@ -82,4 +111,8 @@ test('ocena mówi, czego nie sprawdzono', () => {
   const r = S.assess({ list: [ap({ security: 'WPA3' })] }); assert.deepStrictEqual([r.letter, r.partial, r.missing.length], ['A', true, 3]);
   assert.ok(S.assess({ list: [ap()], router: S.routerReport({ ports: { 23: 'silent' }, http: null, upnp: false }, null) }).missing.includes('usługi routera'));
   assert.strictEqual(S.assess({ list: [ap({ security: 'Nieznane' })] }).letter, null);
+  const and = S.assess({ list: [ap()], findings: [], seen: { mac: false, dns: true } }); assert.ok(and.missing.includes('podsłuch')); assert.ok(!and.ok.includes('brak podejrzanych zmian w połączeniu'));
+  const odd = S.routerReport({ ports: { 80: 'open', 443: 'closed' }, http: null, upnp: false }, null); assert.strictEqual(odd.unsure.length, 1); assert.ok(!odd.ok.some((x) => /panel/i.test(x)));
+  const on = { ...ap({ bssid: X, security: 'Otwarta' }), alert: { level: 'high', reasons: [] } };
+  const f = S.assess({ list: [ap({ security: 'WPA3' }), on], linked: X, findings: [] }); assert.strictEqual(f.letter, 'F'); assert.match(f.issues[0].title, /Masz połączenie/);
 });

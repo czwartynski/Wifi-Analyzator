@@ -12,13 +12,13 @@
   const rank = (security) => { const r = RANK.find(([p]) => String(security).startsWith(p)); return r ? r[1] : null; };
 
   // Znaki wyglądające jak łacińskie litery (cyrylica i greka).
-  const LOOK = { а: 'a', в: 'b', е: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', т: 't', у: 'y', х: 'x', і: 'i', ј: 'j', ѕ: 's', α: 'a', β: 'b', ε: 'e', ι: 'i', κ: 'k', ν: 'v', ο: 'o', ρ: 'p', τ: 't', υ: 'u', χ: 'x', ł: 'l' };
+  const LOOK = { а: 'a', в: 'b', е: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', т: 't', у: 'y', х: 'x', і: 'i', ј: 'j', ѕ: 's', α: 'a', β: 'b', ε: 'e', ι: 'i', κ: 'k', ν: 'v', ο: 'o', ρ: 'p', τ: 't', υ: 'u', χ: 'x', ł: 'l', ԁ: 'd', һ: 'h', ı: 'i', ӏ: 'l', ɡ: 'g', ո: 'n', օ: 'o', ս: 'u', հ: 'h' };
   const LEET = { 0: 'o', 1: 'l', i: 'l', '!': 'l', '|': 'l', 3: 'e', 4: 'a', '@': 'a', 5: 's', $: 's', 8: 'b' };
   const each = (s, map) => [...s].map((c) => map[c] || c).join('');
 
   /* Nazwa tak, jak widzi ją człowiek: bez niewidocznych znaków i obcych alfabetów. */
   function visual(ssid) {
-    return each(ssid.normalize('NFKC').replace(/[\p{Cc}\p{Cf}]/gu, '').trim().replace(/\s+/g, ' ').toLowerCase(), LOOK);
+    return each(ssid.normalize('NFKC').replace(/[\p{Cc}\p{Cf}\u115f\u1160\u2800]/gu, '').trim().replace(/\s+/g, ' ').toLowerCase(), LOOK);
   }
   /* Szkielet: podobne znaki i odstępy sprowadzone do jednej postaci ("D0m" i "dom" dają to samo). */
   function skeleton(ssid) {
@@ -40,6 +40,12 @@
     const dx = x.slice(i, x.length - j), dy = y.slice(i, y.length - j);
     if (dx.length > 1 || dy.length > 1 || dx.length + dy.length === 0) return false;
     return ![...dx, ...dy].every((c) => /[0-9a-f\s_.-]/.test(c));
+  }
+
+  /* "TP-Link_8A10" i "TP-Link_BA10" to dwa numery fabryczne, a nie podmienione litery. */
+  function factoryPair(a, b) {
+    const x = visual(a).match(/^(.*?)([0-9a-f]{4,})$/), y = visual(b).match(/^(.*?)([0-9a-f]{4,})$/);
+    return !!x && !!y && x[1] === y[1] && x[2].length === y[2].length && x[2] !== y[2] && /\d/.test(x[2]) && /\d/.test(y[2]);
   }
 
   // Sieci jednego routera mają zwykle adresy różniące się pierwszym lub ostatnim bajtem.
@@ -82,6 +88,8 @@
           const q = `„${r.ssid}”`;
           if (ka.v && ka.v === kr.v && a.ssid.toLowerCase() !== r.ssid.toLowerCase()) {
             add(weak ? 'high' : 'medium', `Nazwa wygląda tak samo jak zabezpieczona sieć ${q}, ale zawiera inne lub niewidoczne znaki.`);
+          } else if (factoryPair(a.ssid, r.ssid)) {
+            continue;
           } else if (ka.s.length >= 3 && ka.s === kr.s) {
             if (weak) add(sameDevice(a, r) ? 'medium' : 'high', `Nazwa łudząco podobna do zabezpieczonej sieci ${q}, a sieć jest ${how}.`);
             else if (isMine && !sameDevice(a, r)) add('medium', `Nazwa łudząco podobna do Twojej sieci ${q}.`);

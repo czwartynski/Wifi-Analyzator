@@ -102,14 +102,14 @@
   function parseIEs(bytes, band) {
     const r = {
       akms: null, wpa1: false, wps: false, gen: null, width: null, center: null,
-      primary: null, stations: null, utilization: null, country: null, ssid: null, maxGenRank: 0,
+      primary: null, stations: null, utilization: null, country: null, ssid: null, maxGenRank: 0, cut: false, other: null,
     };
     const rank = (n, name) => { if (n > r.maxGenRank) { r.maxGenRank = n; r.gen = name; } };
     let vht = null, he6 = null, eht = null, ht = null;
 
     for (let o = 0; o + 2 <= bytes.length;) {
       const id = bytes[o], len = bytes[o + 1];
-      if (o + 2 + len > bytes.length) break; // ucięty element
+      if (o + 2 + len > bytes.length) { r.cut = true; break; } // ucięty element
       const b = bytes.subarray(o + 2, o + 2 + len);
       o += 2 + len;
 
@@ -122,12 +122,14 @@
       } else if (id === 45) rank(4, 'Wi-Fi 4 (802.11n)');
       else if (id === 48) r.akms = parseRsn(b);
       else if (id === 61 && len >= 2) ht = { primary: b[0], offset: b[1] & 3, ccfs2: len >= 4 ? (u16(b, 2) >> 5) & 255 : 0 };
+      else if (id === 68) r.other = 'WAPI';
       else if (id === 191 && band !== '2.4') rank(5, 'Wi-Fi 5 (802.11ac)');
       else if (id === 192 && len >= 3) vht = { w: b[0], s0: b[1], s1: b[2] };
       else if (id === 221 && len >= 4 && b[0] === 0x00 && b[1] === 0x50 && b[2] === 0xf2) {
         if (b[3] === 1) r.wpa1 = true;
         if (b[3] === 4) r.wps = true;
-      } else if (id === 255 && len >= 1) {
+      } else if (id === 221 && len >= 4 && b[0] === 0x50 && b[1] === 0x6f && b[2] === 0x9a && b[3] === 0x12) r.other = 'OSEN (Hotspot 2.0)';
+      else if (id === 255 && len >= 1) {
         const ext = b[0];
         if (ext === 35) rank(6, band === '6' ? 'Wi-Fi 6E (802.11ax)' : 'Wi-Fi 6 (802.11ax)');
         else if (ext === 108) rank(7, 'Wi-Fi 7 (802.11be)');
@@ -155,6 +157,7 @@
       else { r.width = 80; r.center = s0; }
     };
     if (vht && vht.w === 1 && vht.s0) wide(vht.s0, vht.s1 || (ht && ht.ccfs2));
+    else if (vht && vht.w === 3 && vht.s0) { r.width = 80; r.center = vht.s0; } // 80+80: pokazujemy segment z kanałem głównym
     else if (vht && vht.w === 2 && vht.s0) { r.width = 160; r.center = vht.s0; }
     if (he6) {
       r.primary = he6.primary;
@@ -177,6 +180,8 @@
     if (has(/EAP/)) return has(/WPA2|RSN/) ? 'WPA2 Enterprise' : 'WPA Enterprise (przestarzałe)';
     if (has(/WPA2|RSN/)) return has(/WPA-/) ? 'WPA/WPA2' : 'WPA2';
     if (has(/WPA/)) return 'WPA (przestarzałe)';
+    if (has(/WAPI/)) return 'WAPI';
+    if (has(/OSEN/)) return 'OSEN (Hotspot 2.0)';
     return has(/WEP/) ? 'WEP (niebezpieczne)' : 'Otwarta';
   }
 
@@ -195,6 +200,9 @@
       return 'WPA2 (inny wariant)';
     }
     if (ie.wpa1) return 'WPA (przestarzałe)';
+    if (ie.other) return ie.other;
+    // Brak danych o szyfrowaniu w uciętej ramce nie znaczy, że to WEP.
+    if (ie.cut && privacy !== false) return caps ? securityFromCaps(caps) : 'Nieznane';
     if (privacy === true) return 'WEP (niebezpieczne)';
     return privacy === false ? 'Otwarta' : 'Nieznane';
   }

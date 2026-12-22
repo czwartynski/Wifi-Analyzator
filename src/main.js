@@ -114,7 +114,10 @@ app.whenReady().then(() => {
   // Aplikacja działa w całości lokalnie: bez pobierania słowników i bez połączeń z internetem.
   session.defaultSession.setSpellCheckerEnabled(false);
   session.defaultSession.setSpellCheckerLanguages([]);
-  session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (d, cb) => cb({ cancel: true }));
+  session.defaultSession.webRequest.onBeforeRequest((d, cb) => cb({ cancel: /^(https?|wss?|ftp):/i.test(d.url) || /^file:\/\/[^/]/i.test(d.url) }));
+  // Interfejs nie używa kamery, mikrofonu, położenia ani innych uprawnień przeglądarki.
+  session.defaultSession.setPermissionRequestHandler((wc, what, cb) => cb(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
   createWindow();
   app.on('activate', showWindow);
 });

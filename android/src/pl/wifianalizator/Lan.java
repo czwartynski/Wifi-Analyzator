@@ -29,6 +29,10 @@ final class Lan {
     // DhcpInfo trzyma adres w odwrotnej kolejności bajtów.
     private static String ip(int v) { return (v & 255) + "." + ((v >> 8) & 255) + "." + ((v >> 16) & 255) + "." + ((v >> 24) & 255); }
 
+    private static final Pattern LOCAL = Pattern.compile("(10|192\\.168|169\\.254|172\\.(1[6-9]|2\\d|3[01])|100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7]))\\..*");
+
+    static boolean isLocal(String ip) { return LOCAL.matcher(ip).matches(); }
+
     static String gateway(DhcpInfo d) { return d == null || d.gateway == 0 ? null : ip(d.gateway); }
 
     static JSONObject ping(String host, int count) throws Exception {
@@ -53,6 +57,7 @@ final class Lan {
         final String gw = gateway(d);
         if (gw == null || d.ipAddress == 0) return o.put("error", "Brak połączenia z siecią Wi-Fi.");
         final String self = ip(d.ipAddress), net = self.substring(0, self.lastIndexOf('.') + 1);
+        if (!isLocal(self)) return o.put("error", "Telefon ma publiczny adres IP, więc nie sprawdzam sąsiednich adresów. To nie jest sieć domowa.");
         ExecutorService pool = Executors.newFixedThreadPool(48);
         List<Future<String[]>> jobs = new ArrayList<Future<String[]>>();
         for (int i = 1; i < 255; i++) {
@@ -89,7 +94,7 @@ final class Lan {
         String gw = gateway(d);
         JSONObject o = new JSONObject();
         if (gw == null) return o.put("error", "Brak połączenia z siecią Wi-Fi.");
-        if (!InetAddress.getByName(gw).isSiteLocalAddress()) return o.put("error", "Adres routera nie należy do sieci lokalnej, więc go nie sprawdzam.");
+        if (!isLocal(gw)) return o.put("error", "Adres routera nie należy do sieci lokalnej, więc go nie sprawdzam.");
         return check(gw, PORTS);
     }
 
@@ -125,19 +130,21 @@ final class Lan {
     /** Jedno zapytanie zwykłym gniazdem, bo Android blokuje HTTP w bibliotekach systemowych. */
     static String panel(String host, int port) {
         java.net.Socket s = new java.net.Socket();
+        String head = "";
         try {
             s.connect(new java.net.InetSocketAddress(host, port), 1500);
             s.setSoTimeout(3000);
             s.getOutputStream().write(("GET / HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n").getBytes("US-ASCII"));
             byte[] b = new byte[4096];
             int n = 0;
-            String head = "";
-            for (int k; n < b.length && !head.contains("\r\n\r\n") && (k = s.getInputStream().read(b, n, b.length - n)) > 0;) { n += k; head = new String(b, 0, n, "ISO-8859-1"); }
-            if (!head.startsWith("HTTP/")) return null;
-            return Pattern.compile("^HTTP/\\S+ 3\\d\\d.*^location:\\s*https:", Pattern.CASE_INSENSITIVE | Pattern.DOTALL | Pattern.MULTILINE).matcher(head.split("\r\n\r\n")[0]).find() ? "redirect" : "plain";
-        } catch (Exception e) { return null;
+            for (int k; n < b.length && !BLANK.matcher(head).find() && (k = s.getInputStream().read(b, n, b.length - n)) > 0;) { n += k; head = new String(b, 0, n, "ISO-8859-1"); }
+        } catch (Exception e) { // liczy się to, co zdążyło przyjść
         } finally { try { s.close(); } catch (Exception ignored) { } }
+        if (!head.startsWith("HTTP/")) return null;
+        return Pattern.compile("^HTTP/\\S+ 3\\d\\d.*^location:\\s*https:", Pattern.CASE_INSENSITIVE | Pattern.DOTALL | Pattern.MULTILINE).matcher(BLANK.split(head)[0]).find() ? "redirect" : "plain";
     }
+
+    private static final Pattern BLANK = Pattern.compile("\\r?\\n\\r?\\n");
 
     private static boolean upnp(String host) {
         DatagramSocket s = null;

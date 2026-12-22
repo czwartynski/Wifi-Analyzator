@@ -18,8 +18,8 @@ W zakładce „Mapa" wczytaj plan mieszkania (PNG lub JPG) albo użyj pustej sia
 
 W zakładce Alerty aplikacja pilnuje sieci, z którą masz połączenie. Pierwsze połączenie zapamiętuje jako wzór, więc zmian sprzed instalacji nie wykryje.
 
-- **Podsłuch:** alert, gdy adres MAC routera się zmieni albo dzieli go inne urządzenie, oraz gdy pojawi się nowy serwer DNS (IPv4). Na Androidzie działa tylko sprawdzanie DNS.
-- **Strażnik połączenia:** sieć bez hasła, przestarzałe szyfrowanie, zabezpieczenia słabsze niż wcześniej i nieznany nadajnik znanej sieci. Dokładnej kopii adresu MAC i zabezpieczeń nie da się w ten sposób rozpoznać.
+- **Podsłuch:** alert, gdy w znanej sieci zmieni się adres MAC lub adres IP routera albo dzieli go inne urządzenie, oraz gdy pojawi się nowy serwer DNS (IPv4). Na Androidzie działa tylko sprawdzanie DNS.
+- **Strażnik połączenia:** sieć bez hasła, przestarzałe szyfrowanie, zabezpieczenia słabsze niż wcześniej (spadek poniżej WPA2; zmiany z WPA3 na WPA2 nie zgłasza) i nieznany nadajnik znanej sieci. Dokładnej kopii adresu MAC i zabezpieczeń nie da się w ten sposób rozpoznać.
 - **Sprawdź router:** tylko po kliknięciu. Szuka Telnetu, panelu bez szyfrowania, UPnP, FTP, SSH, udostępniania plików i TR-069. Nie próbuje się logować i nie widzi, co router udostępnia do internetu.
 
 ## Ocena sieci

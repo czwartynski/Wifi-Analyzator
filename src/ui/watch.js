@@ -64,6 +64,13 @@
     return fresh;
   }
 
+  /* Przepuszcza zdarzenie, gdy pojawia się pierwszy raz albo wraca po przerwie dłuższej niż gap. */
+  function createRepeat(gap) {
+    const last = new Map();
+    return (id, now) => { const t = last.get(id); last.set(id, now); return t === undefined || now - t > gap; };
+  }
+
+  const MAX_POINTS = 1000, MAX_FILE = 150e6;
   const FORMAT = 'wifi-analizator-kopia';
   const num = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
   const text = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
@@ -77,7 +84,7 @@
     if (!d || d.format !== FORMAT || !Array.isArray(d.maps)) throw new Error('To nie jest plik kopii WiFi Analizatora.');
     if (d.version !== 1) throw new Error('Ta kopia pochodzi z nowszej wersji aplikacji. Zaktualizuj aplikację i spróbuj ponownie.');
     const maps = d.maps.slice(0, 500).filter((m) => m && typeof m === 'object').map((m) => {
-      const points = (Array.isArray(m.points) ? m.points : []).filter((p) => p && num(p.x, 0, 1) && num(p.y, 0, 1) && num(p.id, 1, 1e9) && p.r && typeof p.r === 'object').map((p) => {
+      const points = (Array.isArray(m.points) ? m.points : []).filter((p) => p && num(p.x, 0, 1) && num(p.y, 0, 1) && num(p.id, 1, 1e9) && p.r && typeof p.r === 'object').slice(0, MAX_POINTS).map((p) => {
         const r = {};
         for (const [mac, v] of Object.entries(p.r)) {
           if (/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac) && Array.isArray(v) && num(v[1], -130, 0)) r[mac] = [text(v[0], 64), v[1], ['2.4', '5', '6'].includes(v[2]) ? v[2] : null];
@@ -88,17 +95,20 @@
         return out;
       });
       const img = typeof m.img === 'string' && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(m.img) ? m.img : null;
+      let w = num(m.w, 1, 1e4) ? m.w : 4, h = num(m.h, 1, 1e4) ? m.h : 3;
+      if (w / h > 10 || h / w > 10) { w = 4; h = 3; } // taki obraz nie zmieściłby się w pamięci
       return {
         id: /^[a-z0-9]{6,24}$/.test(m.id) ? m.id : 'i' + Math.random().toString(36).slice(2, 12).padEnd(8, '0'),
         name: text(m.name, 60) || 'Mapa z kopii', created: num(m.created, 0, 8e15) ? m.created : Date.now(), img,
-        w: num(m.w, 1, 1e4) ? m.w : 4, h: num(m.h, 1, 1e4) ? m.h : 3, points,
+        w, h, points,
         next: points.reduce((n, p) => Math.max(n, p.id + 1), 1), target: /^[sm]:/.test(m.target) ? text(m.target, 70) : null,
       };
     });
     const devices = {};
     if (d.devices && typeof d.devices === 'object') {
       for (const [k, n] of Object.entries(d.devices).slice(0, 100)) {
-        if (k === '__proto__' || !n || typeof n.dev !== 'object' || !n.dev) continue;
+        // Klucz to MAC routera albo adres z nazwą sieci.
+        if (!/^(([0-9A-F]{2}:){5}[0-9A-F]{2}$|[\d.]{7,15}\||nieznana)/.test(k) || !n || typeof n.dev !== 'object' || !n.dev) continue;
         const dev = {};
         for (const [id, v] of Object.entries(n.dev).slice(0, 500)) {
           if (/^[0-9A-F:.]{7,17}$/.test(id) && v) dev[id] = { name: text(v.name, 60), host: text(v.host, 80), ip: text(v.ip, 15), ok: !!v.ok, first: num(v.first, 0, 8e15) ? v.first : 0, last: num(v.last, 0, 8e15) ? v.last : 0 };
@@ -113,12 +123,13 @@
   function planImport(existing, incoming) {
     const add = [];
     let same = 0;
-    const content = (m) => JSON.stringify([m.name, m.img, m.points]);
+    // Kolejność pól zależy od tego, kiedy je dopisano, więc porównujemy wartości.
+    const body = (m) => JSON.stringify([m.img, m.points.map((p) => [p.id, p.x, p.y, p.t, p.name || '', p.q ? [p.q.ms, p.q.loss] : null, Object.entries(p.r).sort((a, b) => (a[0] < b[0] ? -1 : 1))])]);
     for (const m of incoming) {
-      const old = existing.find((x) => x.id === m.id);
+      const old = existing.find((x) => x.id === m.id), copy = (m.name + ' (z kopii)').slice(0, 60);
       if (!old) add.push(m);
-      else if (content(old) === content(m) || existing.some((x) => content(x) === content({ ...m, name: x.name }) && x.name === m.name + ' (z kopii)')) same++;
-      else add.push({ ...m, id: 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: (m.name + ' (z kopii)').slice(0, 60) });
+      else if ((old.name === m.name && body(old) === body(m)) || existing.some((x) => x.name === copy && body(x) === body(m))) same++;
+      else add.push({ ...m, id: 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: copy });
     }
     return { add, same };
   }
@@ -126,5 +137,5 @@
   // Odstęp sygnałów dźwiękowych: im mocniej, tym szybciej.
   const beepGap = (percent) => Math.round(1400 * Math.pow(0.075, Math.max(0, Math.min(100, percent)) / 100));
 
-  return { stats, diagnose, createPresence, mergeDevices, makeBackup, readBackup, planImport, beepGap };
+  return { stats, diagnose, createRepeat, MAX_FILE, createPresence, mergeDevices, makeBackup, readBackup, planImport, beepGap };
 });
