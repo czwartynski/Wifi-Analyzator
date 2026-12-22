@@ -1,6 +1,6 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, Menu, session, Tray, Notification, nativeImage } = require('electron');
-const path = require('path');
+const { app, BrowserWindow, ipcMain, shell, Menu, session, Tray, Notification, nativeImage, dialog } = require('electron');
+const path = require('path'), fs = require('fs');
 
 const demo = process.argv.includes('--demo');
 function backend() {
@@ -32,6 +32,28 @@ const lan = demo ? require('./native/demo') : require('./native/lan');
 ipcMain.handle('devices', () => lan.devices().catch((e) => ({ devices: [], error: 'Sprawdzenie sieci się nie powiodło: ' + e.message })));
 ipcMain.handle('network-key', () => lan.networkKey().catch(() => null));
 ipcMain.handle('ping', (e, target, count) => lan.ping(target, count));
+
+ipcMain.handle('pdf', async (e, name, html) => {
+  const safe = path.basename(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '-');
+  const { canceled, filePath } = await dialog.showSaveDialog(win, { title: 'Zapisz raport', defaultPath: path.join(app.getPath('documents'), safe), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  if (canceled || !filePath) return { canceled: true };
+  const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'wifi-raport-'));
+  // Osobne okno bez skryptów: nazwy sieci pochodzą od obcych nadajników.
+  const page = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, javascript: false, spellcheck: false } });
+  try {
+    const file = path.join(dir, 'raport.html');
+    fs.writeFileSync(file, html);
+    await page.loadFile(file);
+    const pdf = await page.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, displayHeaderFooter: true, headerTemplate: '<span></span>', footerTemplate: '<div style="font:8px sans-serif;color:#666;width:100%;text-align:center"><span class="pageNumber"></span> / <span class="totalPages"></span></div>' });
+    fs.writeFileSync(filePath, pdf);
+    shell.showItemInFolder(filePath);
+    return { saved: true };
+  } catch (err) {
+    return { error: err.message };
+  } finally {
+    page.destroy(); fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 let win = null, tray = null, background = false, quitting = false, notes = new Set();
 function showWindow() {

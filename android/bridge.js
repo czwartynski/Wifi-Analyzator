@@ -10,6 +10,7 @@
     scan: () => call('scan'),
     devices: () => call('devices'),
     ping: (target, count) => call('ping', target, count),
+    savePdf: async (name, html) => { Android.printReport(name, html); }, // systemowe okno druku ma opcję „Zapisz jako PDF”
     saveFile: (name, mime, base64) => Android.saveFile(name, mime, base64),
     traffic: async () => JSON.parse(Android.traffic()),
     openSettings: () => Android.openSettings(),

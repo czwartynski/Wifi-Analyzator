@@ -15,8 +15,10 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     [-100, 'do 100 ms', '#f0a3a0'], [-Infinity, 'powyżej 100 ms, zrywa lub brak', '#c93434'],
   ];
   let layer = 'signal';
-  const classes = () => (layer === 'signal' ? CLASSES : DELAYS);
-  const colorOf = (v) => (v == null ? '#888888' : classes().find((c) => v >= c[0])[2]);
+  // Widok = mapa, warstwa i sieć. Raport rysuje własne widoki bez zmieniania tego, co na ekranie.
+  const here = () => ({ m: map, l: layer, t: map.target });
+  const classes = (w = here()) => (w.l === 'signal' ? CLASSES : DELAYS);
+  const colorOf = (v, w) => (v == null ? '#888888' : classes(w).find((c) => v >= c[0])[2]);
   const empty = (name) => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, created: Date.now(), img: null, w: 4, h: 3, points: [], next: 1, target: null });
   let maps = [], map = null, pending = null, selected = null;
 
@@ -50,8 +52,8 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
   }
 
   /* Wynik wybranej sieci w punkcie; przy wyborze nazwy liczy się najsilniejszy nadajnik. */
-  function reading(p) {
-    const t = map.target;
+  function reading(p, w = here()) {
+    const t = w.t;
     let best = null;
     for (const [mac, [ssid, rssi, band]] of Object.entries(p.r)) {
       if (t && (t[0] === 'm' ? mac !== t.slice(2) : ssid !== t.slice(2))) continue;
@@ -61,13 +63,13 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
   }
 
   /* Wartość punktu w wybranej warstwie; null = nie mierzono. */
-  function score(p) {
-    if (layer === 'signal') { const r = reading(p); return r ? r.rssi : NONE; }
+  function score(p, w = here()) {
+    if (w.l === 'signal') { const r = reading(p, w); return r ? r.rssi : NONE; }
     if (!p.q) return null;
     return p.q.ms == null || p.q.loss >= 10 ? -200 : -p.q.ms;
   }
-  function label(p) {
-    if (layer === 'signal') { const r = reading(p); return r ? C.dbmToPercent(r.rssi) + '%' : 'brak'; }
+  function label(p, w = here()) {
+    if (w.l === 'signal') { const r = reading(p, w); return r ? C.dbmToPercent(r.rssi) + '%' : 'brak'; }
     if (!p.q) return '–';
     return p.q.ms == null ? 'brak' : Math.max(1, Math.round(p.q.ms)) + ' ms' + (p.q.loss ? `, straty ${p.q.loss}%` : '');
   }
@@ -109,18 +111,18 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     sel.disabled = !opts.length;
   }
 
-  function paint(canvas, w) {
-    const h = Math.round(w * map.h / map.w), ctx = canvas.getContext('2d');
+  function paint(canvas, w, v = here()) {
+    const h = Math.round(w * v.m.h / v.m.w), ctx = canvas.getContext('2d');
     canvas.width = w; canvas.height = h;
-    const aspect = map.h / map.w, reach = REACH * Math.max(1, aspect);
-    const pts = map.points.map((p) => ({ x: p.x, y: p.y * aspect, dbm: score(p) })).filter((p) => p.dbm != null);
+    const aspect = v.m.h / v.m.w, reach = REACH * Math.max(1, aspect);
+    const pts = v.m.points.map((p) => ({ x: p.x, y: p.y * aspect, dbm: score(p, v) })).filter((p) => p.dbm != null);
     if (!pts.length) return;
-    const rgb = new Map(classes().map((c) => [c[2], [1, 3, 5].map((i) => parseInt(c[2].slice(i, i + 2), 16))]));
+    const rgb = new Map(classes(v).map((c) => [c[2], [1, 3, 5].map((i) => parseInt(c[2].slice(i, i + 2), 16))]));
     const img = ctx.createImageData(w, h);
     for (let j = 0, o = 0; j < h; j++) for (let i = 0; i < w; i++, o += 4) {
       const e = C.interpolate(pts, i / w, j / w);
       if (e.dist > reach) continue;
-      const c = rgb.get(colorOf(e.dbm));
+      const c = rgb.get(colorOf(e.dbm, v));
       img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2];
       img.data[o + 3] = 165 * Math.min(1, (reach - e.dist) / (reach * 0.3));
     }
@@ -244,28 +246,33 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     reader.readAsDataURL(file);
   }
 
-  async function exportPng() {
-    const W = 1600, H = Math.round(W * map.h / map.w), c = document.createElement('canvas'), g = c.getContext('2d');
+  async function draw(v, W, title) {
+    const map = v.m, H = Math.round(W * map.h / map.w), c = document.createElement('canvas'), g = c.getContext('2d');
     c.width = W; c.height = H + 110;
     g.fillStyle = '#fff'; g.fillRect(0, 0, W, c.height);
     if (map.img) { const im = new Image(); im.src = map.img; await im.decode(); g.drawImage(im, 0, 0, W, H); }
     const heat = document.createElement('canvas');
-    paint(heat, 800); g.drawImage(heat, 0, 0, W, H);
+    paint(heat, 800, v); g.drawImage(heat, 0, 0, W, H);
     g.font = '600 24px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const p of map.points) {
-      const x = p.x * W, y = p.y * H, short = label(p).split(',')[0];
+      const x = p.x * W, y = p.y * H, short = label(p, v).split(',')[0];
       g.beginPath(); g.arc(x, y, 36, 0, 7); g.fillStyle = '#fff'; g.fill();
-      g.lineWidth = 6; g.strokeStyle = colorOf(score(p)); g.stroke();
+      g.lineWidth = 6; g.strokeStyle = colorOf(score(p, v), v); g.stroke();
       g.fillStyle = '#191919'; g.fillText(short, x, y, 62);
     }
     g.textAlign = 'left'; g.font = '600 26px system-ui, sans-serif'; g.fillStyle = '#191919';
-    g.fillText(map.name + (layer === 'signal' ? ', sieć: ' + $('#mapTarget').selectedOptions[0].textContent : ', opóźnienie do routera'), 20, H + 32, W - 40);
+    g.fillText(title, 20, H + 32, W - 40);
     g.font = '22px system-ui, sans-serif';
     let x = 20;
-    for (const [, name, color] of classes()) {
+    for (const [, name, color] of classes(v)) {
       g.fillStyle = color; g.fillRect(x, H + 68, 24, 24); g.fillStyle = '#191919'; g.fillText(name, x + 34, H + 81);
       x += 34 + g.measureText(name).width + 40;
     }
+    return c;
+  }
+
+  async function exportPng() {
+    const c = await draw(here(), 1600, map.name + (layer === 'signal' ? ', sieć: ' + $('#mapTarget').selectedOptions[0].textContent : ', opóźnienie do routera'));
     const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
     await saveFile('mapa-' + (map.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'zasiegu') + '.png', blob);
   }
@@ -318,6 +325,12 @@ window.initMap = ({ core: C, scan, waitForScan, link, aps, esc, plural, time, ba
     return {
     render, busy: () => !!pending,
     all: async () => { await ready; return maps; },
+    /* Obraz mapy do raportu albo null, gdy na tej mapie nie słychać danej sieci. */
+    image: async (m, target) => {
+      const v = { m, l: target ? 'signal' : 'delay', t: target };
+      if (!m.points.some((p) => (target ? reading(p, v) : p.q))) return null;
+      return (await draw(v, 1200, m.name + (target ? ', sieć: ' + (target[0] === 's' ? target.slice(2) : 'ukryta ' + target.slice(2)) : ', opóźnienie do routera'))).toDataURL('image/jpeg', 0.85);
+    },
     add: async (list) => {
       await ready;
       for (const m of list) { await wait((await store('readwrite')).put(m)); maps.push(m); }

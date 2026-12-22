@@ -14,6 +14,10 @@ W zakładce „Mapa" wczytaj plan mieszkania (PNG lub JPG) albo użyj pustej sia
 - **Szukaj tego nadajnika:** wskaźnik i dźwięk przyspieszający wraz z mocą sygnału (przycisk w szczegółach).
 - **Kopia:** zapis i wczytanie wszystkich map oraz nazw urządzeń (zakładka Mapa). Plik zawiera plany pomieszczeń i adresy MAC, więc trzymaj go prywatnie.
 
+## Raporty
+
+Przycisk „Raport" w zakładce Nadajniki zapisuje PDF o jednej lub wielu sieciach: nadajniki, moc, kanały, zabezpieczenia, ostrzeżenia i zalecenia. Można dołączyć mapy zasięgu, test połączenia, zajętość kanałów i listę urządzeń. Te same sieci można zapisać też jako CSV. Na Androidzie wybierz w oknie druku „Zapisz jako PDF".
+
 ## Podejrzane sieci
 
 Aplikacja ostrzega przed nadajnikami, które mogą podszywać się pod inną sieć: otwartymi o nazwie sieci zabezpieczonej, o łudząco podobnej nazwie („Dom" i „D0m", inne alfabety, niewidoczne znaki), z nagle osłabionym zabezpieczeniem oraz z tym samym MAC i różnymi zabezpieczeniami. Każde ostrzeżenie podaje powód. Własny sprzęt można oznaczyć jako zaufany.

@@ -39,6 +39,7 @@
       </select>
       <label><input type="checkbox" id="group" checked> Grupuj po nazwie</label>
       <button id="suspects" aria-pressed="false">Podejrzane (0)</button>
+      <button id="report">Raport</button>
       <button id="csv">Eksport CSV</button>
     </div>
     <table>
@@ -120,10 +121,24 @@
   <label><span id="askLabel"></span><input id="askInput" maxlength="60" autocomplete="off"></label>
   <div><button type="button" id="askCancel">Anuluj</button><button class="primary" value="ok">Zapisz</button></div>
 </form></dialog>
+<dialog id="rep"><h2>Raport</h2>
+  <label>Tytuł<input id="repTitle" maxlength="80" autocomplete="off"></label>
+  <label>Notatka (opcjonalnie)<textarea id="repNote" rows="2" maxlength="2000"></textarea></label>
+  <h3>Sieci <button type="button" id="repAll">Wszystkie</button> <button type="button" id="repNone">Żadna</button></h3>
+  <div id="repNets" class="checks"></div>
+  <h3>Dołącz</h3>
+  <div class="checks"><label id="repTestBox"><input type="checkbox" id="repTest"> Wynik testu połączenia</label>
+  <label><input type="checkbox" id="repChan" checked> Zajętość kanałów w okolicy</label>
+  <label id="repDevBox"><input type="checkbox" id="repDev"> Lista urządzeń w sieci</label></div>
+  <h3 id="repMapsHead">Mapy zasięgu</h3><div id="repMaps" class="checks"></div>
+  <p id="repMsg" role="status"></p>
+  <div class="row"><button type="button" id="repCancel">Anuluj</button><button type="button" id="repCsv">Zapisz CSV</button><button type="button" class="primary" id="repPdf">Zapisz PDF</button></div>
+</dialog>
 <div id="tip" hidden></div>
 <script src="oui.js"></script>
 <script src="core.js"></script>
 <script src="guard.js"></script>
+<script src="report.js"></script>
 <script src="watch.js"></script>
 <script src="tools.js"></script>
 <script src="map.js"></script>

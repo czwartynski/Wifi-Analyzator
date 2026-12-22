@@ -39,6 +39,17 @@ test('urządzenia, test połączenia, alerty, szukanie, kopia i praca w tle', as
     await p.setInputFiles('#backupFile', file); await p.waitForFunction(() => /Dodane mapy: 1/.test(document.querySelector('#mapMsg').textContent));
     assert.match(await p.innerText('#mapPick'), /Firma \(1 punkt\)/);
     await p.setInputFiles('#backupFile', file); await p.waitForFunction(() => /Dodane mapy: 0/.test(document.querySelector('#mapMsg').textContent));
+    // Raport PDF z wybranych sieci, z mapą, testem i urządzeniami.
+    const pdf = path.join(dir, 'raport.pdf');
+    await app.evaluate(({ dialog, shell }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }); shell.showItemInFolder = () => {}; }, pdf);
+    await p.click('[data-tab=list]'); await p.click('#report');
+    assert.strictEqual(await p.inputValue('#repTitle'), 'Raport sieci Dom'); assert.strictEqual(await p.locator('#repNets input:checked').count(), 1);
+    await p.click('#repNone'); assert.ok(await p.locator('#repPdf').isDisabled()); await p.click('#repAll');
+    assert.strictEqual(await p.inputValue('#repTitle'), 'Raport sieci Wi-Fi');
+    await p.fill('#repNote', 'Notatka <i>testowa</i>'); await p.check('#repDev'); await p.locator('#repMaps input').first().check();
+    await p.screenshot({ path: shots + '/raport-okno.png' });
+    await p.click('#repPdf'); await p.waitForFunction(() => !document.querySelector('#rep').open, null, { timeout: 20000 });
+    assert.strictEqual(fs.readFileSync(pdf).subarray(0, 5).toString(), '%PDF-'); fs.copyFileSync(pdf, shots + '/raport.pdf');
     // Praca w tle: zamknięcie okna chowa je, wyłączenie opcji przywraca zwykłe zamykanie.
     await p.click('[data-tab=alerts]'); await p.check('#monitor'); await p.waitForTimeout(300);
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());

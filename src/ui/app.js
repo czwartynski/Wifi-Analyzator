@@ -365,7 +365,77 @@
     core: C, scan, waitForScan: async () => { if (S.scanning) await S.scanning; }, link: () => S.link, aps, esc, plural, time, bandLabel,
     android: !!bridge.saveFile, ask, saveFile, ping: bridge.ping, stats: window.WifiWatch.stats, storageKey: params.has('demo') ? 'mapa-demo' : 'mapa',
   });
+  // ---------- Raport ----------
+  const R = window.WifiReport;
+  let repGroups = new Map(), repMaps = [];
+  const repTitleOf = () => {
+    const keys = repPicked();
+    return keys.length === 1 ? 'Raport sieci ' + nameOf(repGroups.get(keys[0])[0]) : 'Raport sieci Wi-Fi';
+  };
+  const repPicked = () => [...document.querySelectorAll('#repNets input:checked')].map((i) => [...repGroups.keys()][+i.value]);
+  let repOwnTitle = false;
+  function repUpdate() {
+    if (!repOwnTitle) $('#repTitle').value = repTitleOf();
+    const none = !repPicked().length;
+    $('#repPdf').disabled = $('#repCsv').disabled = none;
+    $('#repMsg').textContent = none ? 'Zaznacz co najmniej jedną sieć.' : '';
+  }
+  async function openReport(ap) {
+    // Zdjęcie danych z chwili otwarcia, żeby kolejne skany nie zmieniały listy pod ręką.
+    repGroups = R.group([...aps.values()].map((a) => ({ ...a, history: [...a.history], lost: isStale(a) ? time(a.seen) : null })));
+    if (!repGroups.size) return showError({ code: 'system', message: 'Brak sieci do raportu. Najpierw wykonaj skanowanie.' });
+    const own = [...aps.values()].find(linked), want = ap || own;
+    const first = want ? R.keyOf(want) : null;
+    $('#repNets').innerHTML = [...repGroups].map(([k, l], i) => `<label><input type="checkbox" value="${i}"${!first || k === first ? ' checked' : ''}><span>${esc(nameOf(l[0]))}${l[0].hidden ? ' ' + l[0].bssid : ''} <span class="muted">${plural(l.length, 'nadajnik', 'nadajniki', 'nadajników')}, ${l[0].percent}%</span></span></label>`).join('');
+    repMaps = (await map.all()).filter((m) => m.points.length);
+    $('#repMapsHead').hidden = !repMaps.length;
+    $('#repMaps').innerHTML = repMaps.map((m, i) => `<label><input type="checkbox" value="${i}"><span>${esc(m.name)} <span class="muted">${plural(m.points.length, 'punkt', 'punkty', 'punktów')}</span></span></label>`).join('');
+    const extra = tools.reportData();
+    $('#repTestBox').hidden = !extra.test; $('#repTest').checked = !!extra.test;
+    $('#repDevBox').hidden = !extra.devices; $('#repDev').checked = false;
+    repOwnTitle = false; $('#repNote').value = '';
+    repUpdate(); $('#rep').showModal();
+  }
+  const repName = () => ($('#repTitle').value.trim() || 'Raport').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'raport';
+  async function reportHtml() {
+    const keys = repPicked(), extra = tools.reportData(), pictures = [];
+    let skipped = 0;
+    for (const i of [...document.querySelectorAll('#repMaps input:checked')].map((x) => +x.value)) {
+      for (const k of [...keys, null]) {
+        if (pictures.length >= 30) { skipped++; continue; }
+        const img = await map.image(repMaps[i], k);
+        if (img) pictures.push({ key: k, img, caption: `Mapa „${repMaps[i].name}”, ${plural(repMaps[i].points.length, 'punkt pomiarowy', 'punkty pomiarowe', 'punktów pomiarowych')}` });
+      }
+    }
+    const live = [...aps.values()].filter((a) => !isStale(a));
+    return R.html({
+      title: $('#repTitle').value.trim() || 'Raport sieci Wi-Fi', note: $('#repNote').value.trim(), date: new Date().toLocaleString('pl-PL'), demo: params.has('demo'),
+      networks: keys.map((k) => [k, repGroups.get(k)]), maps: pictures, mapsSkipped: skipped,
+      test: $('#repTest').checked ? extra.test : null, devices: $('#repDev').checked ? extra.devices : null,
+      channels: $('#repChan').checked ? C.BANDS.map((b) => {
+        const best = C.channelLoad(live, b).sort((x, y) => x.mw - y.mw || x.channel - y.channel)[0], n = live.filter((a) => a.band === b).length;
+        return [bandLabel(b), n, best && n ? String(best.channel) : '–'];
+      }) : null,
+    });
+  }
+  $('#report').onclick = () => openReport(null);
+  $('#repNets').onchange = repUpdate;
+  $('#repTitle').oninput = () => { repOwnTitle = true; };
+  $('#repAll').onclick = $('#repNone').onclick = (e) => { document.querySelectorAll('#repNets input').forEach((i) => { i.checked = e.target.id === 'repAll'; }); repUpdate(); };
+  $('#repCancel').onclick = () => $('#rep').close();
+  $('#repCsv').onclick = async () => { await saveFile(repName() + '.csv', new Blob([C.toCsv(repPicked().flatMap((k) => repGroups.get(k)))], { type: 'text/csv' })); $('#rep').close(); };
+  $('#repPdf').onclick = async () => {
+    $('#repPdf').disabled = true; $('#repMsg').textContent = 'Przygotowuję raport…';
+    try {
+      const r = await bridge.savePdf(repName() + '.pdf', await reportHtml());
+      if (r && r.error) throw new Error(r.error);
+      if (r && r.canceled) $('#repMsg').textContent = ''; else $('#rep').close();
+    } catch (e) { $('#repMsg').textContent = 'Nie udało się zapisać raportu: ' + e.message; }
+    $('#repPdf').disabled = false;
+  };
+
   const tools = window.initTools({
+    report: (a) => openReport(a),
     core: C, watch: window.WifiWatch, bridge, aps, esc, plural, time, patch, ask, nameOf, linked, saveFile, scan, render, map, suffix,
     link: () => S.link, tab: () => S.tab, select: (m) => select(m), deviceInterval: 300000,
     visibility: (h) => { S.bg = h; if (!h) loop(); },
@@ -397,9 +467,9 @@
     if (a && e.target.id === 'trustOff') { delete guard.trusted[a.bssid]; saveGuard(); return render(); }
     if (e.target.closest('#close')) select(null); else pick(e); };
   $('#chanBand').onclick = (e) => { const b = e.target.dataset.band; if (b) { S.chan = b; S.chanPicked = true; renderChannels(); } };
-  addEventListener('keydown', (e) => { if (e.key !== 'Escape' || $('#ask').open) return; if (!tools.closeFinder() && S.sel) select(null); });
+  addEventListener('keydown', (e) => { if (e.key !== 'Escape' || $('#ask').open || $('#rep').open) return; if (!tools.closeFinder() && S.sel) select(null); });
   // Przycisk "wstecz" na Androidzie: true, gdy było co zamknąć.
-  window.closeDetail = () => { if (tools.closeFinder()) return true; if (!S.sel) return false; select(null); return true; };
+  window.closeDetail = () => { for (const d of [$('#ask'), $('#rep')]) if (d.open) { d.close(''); return true; } if (tools.closeFinder()) return true; if (!S.sel) return false; select(null); return true; };
   $('#suspects').onclick = () => { S.onlyAlerts = !S.onlyAlerts; $('#suspects').setAttribute('aria-pressed', S.onlyAlerts); renderList(); };
   $('#dangerShow').onclick = () => { if (S.link) select(C.normalizeMac(S.link.bssid)); };
   $('#csv').onclick = () => {

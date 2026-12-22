@@ -49,10 +49,11 @@ window.initTools = (ctx) => {
   }
 
   function detailButtons(a) {
-    return `<div class="acts"><button data-act="find">Szukaj tego nadajnika</button><button data-act="watch">${alerts.watch[a.bssid] ? 'Przestań pilnować' : 'Powiadom, gdy zniknie'}</button></div>`;
+    return `<div class="acts"><button data-act="find">Szukaj tego nadajnika</button><button data-act="watch">${alerts.watch[a.bssid] ? 'Przestań pilnować' : 'Powiadom, gdy zniknie'}</button><button data-act="report">Raport tej sieci</button></div>`;
   }
   function detailAction(act, a) {
     if (act === 'find') return openFinder(a.bssid);
+    if (act === 'report') return ctx.report(a);
     if (alerts.watch[a.bssid]) delete alerts.watch[a.bssid]; else alerts.watch[a.bssid] = nameOf(a);
     saveAlerts(); render();
   }
@@ -234,6 +235,16 @@ window.initTools = (ctx) => {
   };
 
   return {
+    reportData: () => {
+      const net = current && nets[current], cell = (s) => (s ? [ms(s.avg), ms(s.max), s.loss + '%'] : ['–', '–', 'nie znaleziono']);
+      return {
+        devices: net ? { label: net.label, rows: Object.entries(net.dev).sort((a, b) => a[1].ip.localeCompare(b[1].ip, 'pl', { numeric: true })).map(([id, d]) => {
+          const mac = id.includes(':') ? id : null, v = C.vendorOf(mac, window.OUI);
+          return [(d.name || d.host || 'Bez nazwy') + (d.ok ? '' : ' (nowe)'), d.ip, mac || '–', v.name || (v.local ? 'losowy adres' : '–'), online.has(id) ? 'teraz' : when(d.last)];
+        }) } : null,
+        test: test ? { text: test.d.text, date: when(test.t), rows: [['Do routera', ...cell(test.r)], ['Do internetu', ...cell(test.n)]] } : null,
+      };
+    },
     afterScan, detailButtons, detailAction, closeFinder, openAlerts,
     render: () => { renderAlerts(); renderDevices(); },
     monitoring: () => alerts.on && canMonitor, finding: () => !!find,

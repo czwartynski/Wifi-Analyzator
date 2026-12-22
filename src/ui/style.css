@@ -111,3 +111,7 @@ td .alert{display:table;margin:3px 0 0}
 @media (max-width:760px){nav{display:grid;grid-template-columns:repeat(3,1fr)}}
 @media (min-width:761px) and (max-width:1000px){nav{order:3;width:100%}}
 #tab-map p label,#monitorBox label{white-space:normal;display:inline}
+#rep{width:min(560px,94vw);max-height:90vh;overflow:auto}#rep h2{margin:0 0 10px;font-size:18px}#rep h3{font-size:14px;margin:16px 0 6px}#rep h3 button{min-height:28px;padding:2px 10px;font-weight:400;margin-left:6px}
+#rep textarea{font:inherit;color:inherit;width:100%;margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);resize:vertical}#rep>label{margin-bottom:10px}
+dialog .checks{display:block;margin:0;max-height:190px;overflow:auto}dialog .checks label{display:flex;gap:8px;align-items:baseline;padding:4px 0;overflow-wrap:anywhere}dialog .checks input{width:auto;margin:0;flex:none}
+#rep .row{position:sticky;bottom:-20px;background:var(--bg);padding:12px 0;margin-bottom:-12px}#repMsg:empty{display:none}

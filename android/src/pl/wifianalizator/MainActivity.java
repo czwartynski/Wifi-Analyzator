@@ -223,6 +223,25 @@ public class MainActivity extends Activity {
         } catch (Exception e) { toast("Nie udało się zapisać pliku."); }
     }
 
+    private WebView printing; // trzymane, dopóki system składa dokument
+
+    private void printHtml(final String name, String html) {
+        printing = new WebView(this);
+        printing.getSettings().setJavaScriptEnabled(false);
+        printing.getSettings().setBlockNetworkLoads(true);
+        printing.setWebViewClient(new android.webkit.WebViewClient() {
+            private boolean done;
+            @Override public void onPageFinished(WebView view, String url) {
+                if (done) return;
+                done = true;
+                android.print.PrintManager pm = (android.print.PrintManager) getSystemService(Context.PRINT_SERVICE);
+                if (pm == null) { toast("Ten telefon nie obsługuje zapisu do PDF."); return; }
+                pm.print(name, view.createPrintDocumentAdapter(name), new android.print.PrintAttributes.Builder().setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build());
+            }
+        });
+        printing.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+    }
+
     /** Test połączenia (target) albo lista urządzeń (target == null) w osobnym wątku. */
     @SuppressWarnings("deprecation")
     private void work(final int id, final String target, final int count) {
@@ -273,6 +292,9 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void devices(int id) { work(id, null, 0); }
         @JavascriptInterface public void ping(int id, String target, int count) { work(id, target, Math.max(1, Math.min(30, count))); }
+        @JavascriptInterface public void printReport(final String name, final String html) {
+            main.post(new Runnable() { @Override public void run() { printHtml(name, html); } });
+        }
         @JavascriptInterface public void saveFile(final String name, final String mime, String base64) {
             final byte[] data = Base64.decode(base64, Base64.DEFAULT);
             main.post(new Runnable() { @Override public void run() {
