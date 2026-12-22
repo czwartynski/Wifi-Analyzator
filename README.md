@@ -60,4 +60,5 @@ Zezwól na **lokalizację**. Windows 11, macOS i Android bez tej zgody ukrywają
 - `src/ui/`: interfejs i obliczenia, wspólne dla wszystkich systemów
 - `src/native/`: odczyt sieci w Windows (wlanapi) i macOS (CoreWLAN)
 - `android/`: aplikacja na Androida z tym samym interfejsem
-- `.claude/`: agenci testujący i skille `testuj-aplikacje`, `buduj-paczki`
+- `.claude/agents/`: agenci testujący dla Claude Code: `tester-skanowania`, `tester-ochrony`, `tester-interfejsu`, `tester-prywatnosci`, `tester-paczek`
+- `.claude/skills/`: `/dodaj-funkcje`, `/testuj-aplikacje`, `/buduj-paczki`, `/wydaj-wersje`
