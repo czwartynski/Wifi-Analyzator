@@ -7,8 +7,7 @@ Pokazuje nadajniki Wi-Fi w okolicy: nazwę (SSID), adres MAC, producenta, moc w 
 | System | Plik z `dist/` | Pierwsze uruchomienie |
 |---|---|---|
 | Windows 10/11 (x64) | `WiFi-Analizator-Windows.zip` | Rozpakuj i uruchom `WiFi Analizator.exe`. Przy ostrzeżeniu SmartScreen: „Więcej informacji" → „Uruchom mimo to". |
-| Mac M1 i nowsze, macOS 13+ | `WiFi-Analizator-Mac-Apple-Silicon.zip` | Rozpakuj, przenieś do Aplikacji i otwórz. Po blokadzie: Ustawienia systemowe → Prywatność i ochrona → „Otwórz mimo to". |
-| Mac Intel, macOS 13+ | `WiFi-Analizator-Mac-Intel.zip` | jak wyżej |
+| Mac z Apple Silicon (M1 i nowsze), macOS 13+ | `WiFi-Analizator-Mac-Apple-Silicon.zip` | Rozpakuj, przenieś do Aplikacji i otwórz. Po blokadzie: Ustawienia systemowe → Prywatność i ochrona → „Otwórz mimo to". |
 | Android 7+ | `WiFi-Analizator-Android.apk` | Otwórz plik na telefonie i zezwól na instalację z tego źródła. |
 
 Zezwól na **lokalizację**. Windows 11, macOS i Android bez tej zgody ukrywają listę sieci.

@@ -5,7 +5,7 @@
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
 const root = path.join(__dirname, '..'), dist = path.join(root, 'dist');
 const { version } = require('../node_modules/electron/package.json');
-const TARGETS = [['win32', 'x64', 'Windows'], ['darwin', 'arm64', 'Mac-Apple-Silicon'], ['darwin', 'x64', 'Mac-Intel']];
+const TARGETS = [['win32', 'x64', 'Windows'], ['darwin', 'arm64', 'Mac-Apple-Silicon']];
 const why = 'macOS podaje nazwy i adresy MAC sieci Wi-Fi tylko aplikacjom z dostępem do lokalizacji. Położenie nie jest zapisywane ani wysyłane.';
 
 // Electron deklaruje kamerę, mikrofon i Bluetooth, których ta aplikacja nie używa.

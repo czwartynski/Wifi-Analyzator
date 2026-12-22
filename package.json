@@ -10,7 +10,7 @@
     "test:ui": "node --test test/ui.test.js test/ui-states.test.js",
     "oui": "node scripts/build-oui.js",
     "icons": "node scripts/build-icons.js",
-    "prepare-natives": "npm i --no-save --force @koromix/koffi-win32-x64@3.5.1 @koromix/koffi-darwin-x64@3.5.1 @koromix/koffi-darwin-arm64@3.5.1",
+    "prepare-natives": "npm i --no-save --force @koromix/koffi-win32-x64@3.5.1 @koromix/koffi-darwin-arm64@3.5.1",
     "build:desktop": "node scripts/build-desktop.js",
     "build:android": "scripts/build-android.sh"
   },
