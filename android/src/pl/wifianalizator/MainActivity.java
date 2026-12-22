@@ -21,6 +21,8 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
@@ -33,6 +35,8 @@ import org.json.JSONObject;
 /** Okno z tym samym interfejsem co na komputerze; dane pochodzą z WifiManager. */
 public class MainActivity extends Activity {
     private static final int REQUEST = 1;
+    private static final int PICK = 2;
+    private ValueCallback<Uri[]> picker;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<Integer> waiting = new ArrayList<Integer>();
     private WebView web;
@@ -53,6 +57,8 @@ public class MainActivity extends Activity {
         registerReceiver(receiver, new IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION));
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setDomStorageEnabled(true); // zapis mapy zasięgu
+        web.setWebChromeClient(new Chrome());
         web.addJavascriptInterface(new Bridge(), "Android");
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
@@ -69,7 +75,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); web.onResume(); }
 
     @Override public void onBackPressed() {
-        web.evaluateJavascript("window.closeDetail && closeDetail()", new android.webkit.ValueCallback<String>() {
+        web.evaluateJavascript("window.closeDetail && closeDetail()", new ValueCallback<String>() {
             @Override public void onReceiveValue(String closed) { if (!"true".equals(closed)) finish(); }
         });
     }
@@ -192,6 +198,28 @@ public class MainActivity extends Activity {
     private void openLocationSettings() {
         startActivity(allowed() ? new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
             : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code != PICK) { super.onActivityResult(code, result, data); return; }
+        if (picker != null) picker.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+        picker = null;
+    }
+
+    /** Wybór obrazu z planem oraz okna potwierdzeń. */
+    private final class Chrome extends WebChromeClient {
+        @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+            if (picker != null) picker.onReceiveValue(null);
+            picker = callback;
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+            try {
+                startActivityForResult(i, PICK);
+                return true;
+            } catch (android.content.ActivityNotFoundException e) {
+                picker = null;
+                return false;
+            }
+        }
     }
 
     /** Metody wołane z JavaScriptu w osobnym wątku, dlatego praca przechodzi na wątek główny. */

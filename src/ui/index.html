@@ -13,6 +13,7 @@
   <nav role="tablist">
     <button role="tab" data-tab="list" aria-selected="true">Nadajniki</button>
     <button role="tab" data-tab="channels" aria-selected="false">Kanały</button>
+    <button role="tab" data-tab="map" aria-selected="false">Mapa</button>
     <button role="tab" data-tab="traffic" aria-selected="false">Ruch</button>
   </nav>
   <div class="scanbox">
@@ -23,6 +24,7 @@
 </header>
 <div id="demo" class="note" hidden>Tryb przykładowy: poniższe sieci są zmyślone.</div>
 <div id="error" class="note error" role="alert" hidden><span></span><button id="settings">Otwórz ustawienia</button></div>
+<div id="danger" class="note error" role="alert" hidden><span></span><button id="dangerShow">Pokaż powód</button></div>
 <main>
   <section id="tab-list">
     <div class="filters">
@@ -34,6 +36,7 @@
         <option value="percent">Od najsilniejszego</option><option value="ssid">Według nazwy</option><option value="bssid">Według MAC</option><option value="freq">Według częstotliwości</option><option value="security">Według zabezpieczeń</option>
       </select>
       <label><input type="checkbox" id="group" checked> Grupuj po nazwie</label>
+      <button id="suspects" aria-pressed="false">Podejrzane (0)</button>
       <button id="csv">Eksport CSV</button>
     </div>
     <table>
@@ -51,6 +54,28 @@
     <div id="spectrum" class="chart"></div>
     <p class="muted">Szerokość kształtu to zajmowane pasmo, wysokość to moc sygnału. Najedź na kształt lub go dotknij, aby zobaczyć szczegóły. Te same dane w tabeli są w zakładce Nadajniki.</p>
   </section>
+  <section id="tab-map" hidden>
+    <div class="filters" id="mapBar">
+      <label>Mapa <select id="mapPick"></select></label>
+      <button id="mapNew">Nowa mapa</button>
+      <button id="mapRename">Zmień nazwę</button>
+      <button id="mapDelete">Usuń mapę</button>
+    </div>
+    <div class="filters">
+      <label>Sieć <select id="mapTarget"></select></label>
+      <button id="mapLoad">Wczytaj plan</button>
+      <button id="mapPng">Zapisz obraz</button>
+      <button id="mapClear">Usuń punkty</button>
+      <input type="file" id="mapFile" accept="image/*" hidden>
+    </div>
+    <p id="mapHint">Stań w wybranym miejscu, kliknij je na planie i poczekaj na pomiar. Powtórz w każdym pokoju, najlepiej w kilku miejscach. Bez planu możesz użyć pustej siatki.</p>
+    <p id="mapMsg" role="status"></p>
+    <div id="plan"><img id="planImg" alt="Plan mieszkania" hidden><canvas id="heat" aria-hidden="true"></canvas><div id="marks"></div></div>
+    <div id="legend"></div>
+    <p id="mapSummary"></p>
+    <div id="mapTable"><table><thead><tr><th>Miejsce</th><th>Sygnał</th><th class="num">Moc</th><th>MAC nadajnika</th><th>Pasmo</th><th>Czas pomiaru</th><th></th></tr></thead><tbody id="mapRows"></tbody></table></div>
+    <p class="muted">Kolory między punktami to szacunek i nie uwzględniają ścian. W tej zakładce automatyczne skanowanie jest wstrzymane.</p>
+  </section>
   <section id="tab-traffic" hidden>
     <div class="tiles" id="tiles"></div>
     <div class="chart" id="trafficChart"></div>
@@ -61,9 +86,15 @@
   </section>
   <aside id="detail" hidden aria-label="Szczegóły nadajnika"></aside>
 </main>
+<dialog id="ask"><form method="dialog">
+  <label><span id="askLabel"></span><input id="askInput" maxlength="60" autocomplete="off"></label>
+  <div><button type="button" id="askCancel">Anuluj</button><button class="primary" value="ok">Zapisz</button></div>
+</form></dialog>
 <div id="tip" hidden></div>
 <script src="oui.js"></script>
 <script src="core.js"></script>
+<script src="guard.js"></script>
+<script src="map.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

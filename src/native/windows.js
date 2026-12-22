@@ -117,10 +117,11 @@ async function scan() {
     if (r.code) { error = fail(r.code); continue; }
     ok = true;
     for (const n of parseBssList(r.data)) {
-      const old = best.get(n.bssid);
+      // Ten sam MAC na dwóch częstotliwościach zostaje osobno: interfejs sprawdza, czy to nie kopia.
+      const key = n.bssid + '@' + n.freq, old = best.get(key);
       const top = !old || n.rssi > old.rssi ? n : old;
       top.ssid = top.ssid || n.ssid || (old ? old.ssid : ''); // wpis ukryty i nazwany mogą dotyczyć jednego nadajnika
-      best.set(n.bssid, top);
+      best.set(key, top);
     }
   }
   return { networks: [...best.values()], error: ok ? null : error, iface: ifs.list.map((i) => i.name).join(', ') };

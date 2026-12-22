@@ -16,6 +16,8 @@ const BASE = [
   { ssid: 'Goście', bssid: '26:a4:3c:77:01:11', rssi: -64, freq: 2462, privacy: false, ie: ie(HTOP(11, 0), HT) },
   { ssid: '', bssid: '00:1d:aa:3e:20:5c', rssi: -78, freq: 2462, privacy: true, ie: ie(HTOP(11, 3), RSN(2), HT) },
   { ssid: 'Sąsiad_2.4GHz', bssid: 'c0:25:e9:0b:44:d1', rssi: -82, freq: 2422, privacy: true, ie: ie(HTOP(3, 1), RSN(2), HT, [221, 0, 80, 242, 1, 1, 0], [221, 0, 80, 242, 4, 16]) },
+  { ssid: 'Dom', bssid: '00:c0:ca:5e:10:07', rssi: -60, freq: 2437, privacy: false, ie: ie(HTOP(6, 0), HT) },
+  { ssid: 'Biuro N0wak', bssid: '00:c0:ca:5e:10:08', rssi: -66, freq: 2462, privacy: false, ie: ie(HTOP(11, 0), HT) },
   { ssid: 'stary-router', bssid: '00:14:bf:aa:12:09', rssi: -88, freq: 2427, privacy: true, ie: ie([3, 4]) },
 ];
 let t = 0, rx = 4e8, tx = 6e7;

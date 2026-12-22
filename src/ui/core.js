@@ -251,6 +251,18 @@
     });
   }
 
+  /* Średnia ważona odwrotnością kwadratu odległości. points: [{x, y, dbm}] */
+  function interpolate(points, x, y) {
+    let sum = 0, weight = 0, near = Infinity;
+    for (const p of points) {
+      const d2 = (p.x - x) ** 2 + (p.y - y) ** 2;
+      if (d2 < near) near = d2;
+      if (d2 < 1e-9) return { dbm: p.dbm, dist: 0 };
+      sum += p.dbm / d2; weight += 1 / d2;
+    }
+    return { dbm: sum / weight, dist: Math.sqrt(near) };
+  }
+
   function formatRate(bytesPerSec) {
     const bits = bytesPerSec * 8;
     if (bits >= 1e6) return (bits / 1e6).toFixed(bits >= 1e8 ? 0 : 1).replace('.', ',') + ' Mb/s';
@@ -271,13 +283,13 @@
       if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
       return '"' + s.replace(/"/g, '""') + '"';
     };
-    const head = ['SSID', 'MAC (BSSID)', 'Producent', 'Pasmo GHz', 'Kanał', 'Częstotliwość MHz', 'Szerokość MHz', 'Moc dBm', 'Sygnał %', 'Zabezpieczenia', 'Standard'];
-    const rows = aps.map((a) => [a.ssid, a.bssid, a.vendor, a.band, a.channel, a.freq, a.width, a.rssi, a.percent, a.security, a.gen]);
+    const head = ['SSID', 'MAC (BSSID)', 'Producent', 'Pasmo GHz', 'Kanał', 'Częstotliwość MHz', 'Szerokość MHz', 'Moc dBm', 'Sygnał %', 'Zabezpieczenia', 'Standard', 'Ostrzeżenie'];
+    const rows = aps.map((a) => [a.ssid, a.bssid, a.vendor, a.band, a.channel, a.freq, a.width, a.rssi, a.percent, a.security, a.gen, a.alert ? a.alert.reasons.join(' ') : '']);
     return '\ufeff' + [head, ...rows].map((r) => r.map(cell).join(';')).join('\r\n');
   }
 
   return {
     BANDS, dbmToPercent, quality, bandOf, freqToChannel, channelToFreq, normalizeMac,
-    vendorOf, parseIEs, describe, channelLoad, formatRate, formatBytes, toCsv,
+    vendorOf, parseIEs, describe, channelLoad, interpolate, formatRate, formatBytes, toCsv,
   };
 });

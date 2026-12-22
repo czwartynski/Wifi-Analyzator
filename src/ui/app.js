@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const C = window.WifiCore, $ = (s) => document.querySelector(s);
+  const C = window.WifiCore, G = window.WifiGuard, $ = (s) => document.querySelector(s);
   const bridge = window.wifi;
   const params = new URLSearchParams(location.search);
   const interval = Number(bridge.scanIntervalMs) || 10000;
@@ -8,7 +8,27 @@
 
   const aps = new Map(); // MAC -> nadajnik wraz z historią
   const samples = [];    // przepustowość własnego połączenia
-  const S = { tab: 'list', sort: 'percent', dir: -1, sel: null, chan: '2.4', chanPicked: false, link: null, start: null, last: null, scanning: false, lastScan: 0 };
+  const S = { tab: 'list', sort: 'percent', dir: -1, sel: null, chan: '2.4', chanPicked: false, link: null, start: null, last: null, scanning: null, lastScan: 0 };
+
+  const guardKey = params.has('demo') ? 'ochrona-demo' : 'ochrona';
+  const guard = { mine: [], trusted: {} }; // moje sieci i nadajniki oznaczone jako zaufane
+  try { Object.assign(guard, JSON.parse(localStorage.getItem(guardKey)) || {}); } catch (e) { /* zaczynamy od pustej listy */ }
+  const saveGuard = () => { try { localStorage.setItem(guardKey, JSON.stringify(guard)); } catch (e) { /* zadziała do zamknięcia aplikacji */ } };
+  const ALERT = { high: 'Możliwa podróbka', medium: 'Do sprawdzenia' };
+  const alertTag = (a) => (a.alert ? `<span class="alert ${a.alert.level}">⚠ ${ALERT[a.alert.level]}</span>` : '');
+
+  function inspect() {
+    const l = S.link, ap = l && aps.get(C.normalizeMac(l.bssid)), name = l && (l.ssid || (ap && ap.ssid));
+    if (name && !guard.mine.includes(name)) { guard.mine = [...guard.mine, name].slice(-50); saveGuard(); }
+    const found = G.inspect([...aps.values()], guard);
+    let n = 0;
+    for (const a of aps.values()) { a.alert = found.get(a.bssid) || null; if (a.alert && !isStale(a)) n++; }
+    $('#suspects').textContent = `Podejrzane (${n})`;
+    $('#suspects').classList.toggle('some', n > 0);
+    const bad = ap && ap.alert && ap.alert.level === 'high';
+    $('#danger').hidden = !bad;
+    if (bad) $('#danger span').textContent = `Masz połączenie z podejrzaną siecią „${nameOf(ap)}”. Rozłącz się i nie podawaj żadnych haseł, dopóki tego nie sprawdzisz.`;
+  }
 
   // SSID pochodzi od obcych nadajników, więc zawsze trafia do strony jako tekst, nigdy jako HTML.
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
@@ -55,9 +75,13 @@
     $('#settings').hidden = err.code !== 'location';
   }
 
-  async function scan() {
-    if (S.scanning) return;
-    S.scanning = true;
+  // Kto trafi na trwający skan, dostaje jego wynik.
+  function scan() {
+    S.scanning = S.scanning || runScan().finally(() => { S.scanning = null; });
+    return S.scanning;
+  }
+
+  async function runScan() {
     $('#scan').disabled = true;
     $('#scan').textContent = 'Skanuję…';
     let r;
@@ -65,13 +89,26 @@
     const now = Date.now();
     S.lastScan = now;
     S.failed = !!r.error && !r.networks.length;
+    const inScan = new Map();
     for (const raw of r.networks) {
       const a = C.describe(raw, window.OUI);
       if (!a.bssid) continue;
+      const twin = inScan.get(a.bssid);
+      if (twin) {
+        const x = G.rank(a.security), y = G.rank(twin.security);
+        if (x !== null && y !== null && Math.min(x, y) < 2 && Math.max(x, y) >= 2) twin.clone = a.clone = true;
+        if (twin.rssi >= a.rssi) continue;
+      }
+      inScan.set(a.bssid, a);
       const old = aps.get(a.bssid), at = now - (raw.age || 0);
       // System oddał wcześniejszy pomiar: nie udajemy, że to nowy.
       if (old && (r.stale || at < old.seen + 500)) continue;
       a.history = old ? old.history : [];
+      if (old) {
+        const x = G.rank(old.security), y = G.rank(a.security);
+        if (old.downgradedFrom && y === x) a.downgradedFrom = old.downgradedFrom;
+        else if (x >= 2 && y !== null && y < 2) a.downgradedFrom = old.security;
+      }
       a.first = old ? old.first : at;
       a.seen = at;
       a.history.push([at, a.rssi]);
@@ -80,20 +117,20 @@
     }
     for (const [k, a] of aps) if (now - a.seen > FORGET && k !== S.sel) aps.delete(k);
     showError(r.error);
-    S.scanning = false;
     $('#scan').disabled = false;
     $('#scan').textContent = 'Skanuj';
     const live = [...aps.values()].filter((a) => !isStale(a));
     $('#status').textContent = S.failed ? 'Skan nieudany · ' + time(now) : plural(live.length, 'nadajnik', 'nadajniki', 'nadajników') + ' · ' + time(now);
     if (!S.chanPicked && live.length && !live.some((a) => a.band === S.chan)) S.chan = live[0].band || S.chan;
     render();
+    return r;
   }
 
   function visible() {
     const q = $('#q').value.trim().toLowerCase(), band = $('#band').value;
     const qMac = q.replace(/[^0-9a-f]/g, '');
     const macLike = /^[0-9a-f:\-\s]+$/.test(q) && qMac.length >= 2;
-    return [...aps.values()].filter((a) => (!band || a.band === band) && (!q ||
+    return [...aps.values()].filter((a) => (!S.onlyAlerts || a.alert) && (!band || a.band === band) && (!q ||
       nameOf(a).toLowerCase().includes(q) || (a.vendor || '').toLowerCase().includes(q) ||
       (macLike && a.bssid.replace(/:/g, '').toLowerCase().includes(qMac))));
   }
@@ -107,8 +144,8 @@
 
   function apRow(a, child) {
     return `<tr class="ap${child ? ' child' : ''}${isStale(a) ? ' stale' : ''}${a.bssid === S.sel ? ' sel' : ''}" data-mac="${a.bssid}" tabindex="0">
-      <td>${esc(nameOf(a))}${linked(a) && !child ? '<span class="tag">połączono</span>' : ''}</td>
-      <td class="mac">${a.bssid}${linked(a) && child ? '<span class="tag">połączono</span>' : ''}<span class="sub">${esc(vendorText(a))}</span><span class="sub meta">${a.rssi} dBm · ${a.freq ? a.freq + ' MHz' : '–'} · kanał ${a.channel || '–'} · ${esc(a.security)}</span></td>
+      <td>${esc(nameOf(a))}${linked(a) && !child ? '<span class="tag">połączono</span>' : ''}${child ? '' : alertTag(a)}</td>
+      <td class="mac">${a.bssid}${linked(a) && child ? '<span class="tag">połączono</span>' : ''}${child ? alertTag(a) : ''}<span class="sub">${esc(vendorText(a))}</span><span class="sub meta">${a.rssi} dBm · ${a.freq ? a.freq + ' MHz' : '–'} · kanał ${a.channel || '–'} · ${esc(a.security)}</span></td>
       <td><span class="meter"><i style="width:${a.percent}%"></i></span><span class="pct">${a.percent}%</span></td>
       <td class="num">${a.rssi} dBm</td><td class="num">${a.freq ? a.freq + ' MHz' : '–'}</td><td class="num">${a.channel || '–'}</td><td>${esc(a.security)}</td></tr>`;
   }
@@ -131,7 +168,7 @@
       }
     } else html = list.map((a) => apRow(a, false)).join('');
     patchKeyed($('#rows'), html);
-    $('#empty').textContent = list.length ? '' : aps.size ? 'Żaden nadajnik nie pasuje do filtrów.' : S.failed ? 'Brak wyników, bo skanowanie się nie udało.' : S.lastScan ? 'Nie znaleziono żadnego nadajnika.' : 'Trwa pierwsze skanowanie…';
+    $('#empty').textContent = list.length ? '' : S.onlyAlerts && !S.failed ? 'Nie wykryto podejrzanych nadajników.' : aps.size ? 'Żaden nadajnik nie pasuje do filtrów.' : S.failed ? 'Brak wyników, bo skanowanie się nie udało.' : S.lastScan ? 'Nie znaleziono żadnego nadajnika.' : 'Trwa pierwsze skanowanie…';
     document.querySelectorAll('th[data-sort]').forEach((th) => {
       if (th.dataset.sort === S.sort) th.setAttribute('aria-sort', S.dir > 0 ? 'ascending' : 'descending');
       else th.removeAttribute('aria-sort');
@@ -190,8 +227,10 @@
     ].filter(Boolean);
     patch(el, `<div class="top"><h2>${esc(nameOf(a))}</h2><button id="close" aria-label="Zamknij szczegóły">Zamknij</button></div>
       <p class="big">${a.percent}%</p><p class="muted" style="margin:2px 0 14px">${isStale(a) ? 'poza zasięgiem, ostatni pomiar' : 'sygnał ' + a.quality}, ${a.rssi} dBm</p>
+      ${a.alert ? `<div class="why ${a.alert.level}"><b>⚠ ${ALERT[a.alert.level]}</b><ul>${a.alert.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul><p>To podejrzenie, nie pewność. ${a.alert.level === 'high' ? 'Nie łącz się z tą siecią i nie podawaj w niej haseł. ' : ''}Porównaj MAC z naklejką na routerze lub wzmacniaczu.</p><button id="trustOn">To mój nadajnik, oznacz jako zaufany</button></div>` : ''}
       <div class="chart" id="hist"></div>
       <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd${k.startsWith('MAC') ? ' class="mac"' : ''}>${esc(v)}</dd>`).join('')}</dl>
+      ${guard.trusted[a.bssid] ? '<button id="trustOff">Cofnij oznaczenie jako zaufany</button>' : ''}
       ${same.length ? `<h2 style="font-size:15px;margin-top:24px">Inne nadajniki o tej nazwie</h2>${same.sort((x, y) => y.rssi - x.rssi).map((b) => `<p style="margin:8px 0"><button data-mac="${b.bssid}" style="width:100%;text-align:left"><span class="mac">${b.bssid}</span><br><span class="muted">${b.percent}%, ${bandLabel(b.band)}, kanał ${b.channel || '–'}</span></button></p>`).join('')}` : ''}`);
     if (S.shown !== a.bssid) { S.shown = a.bssid; el.scrollTop = 0; }
     const h = a.history, end = h[h.length - 1][0];
@@ -260,9 +299,11 @@
   }
 
   function render() {
+    inspect();
     renderDetail(); // najpierw, bo zmienia szerokość pozostałych widoków
     if (S.tab === 'list') renderList();
     if (S.tab === 'channels') renderChannels();
+    if (S.tab === 'map') { if (!map.busy()) map.render(); }
     if (S.tab === 'traffic') renderTraffic();
   }
 
@@ -294,10 +335,14 @@
     if (!t) return;
     S.tab = t;
     document.querySelectorAll('nav button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === t));
-    for (const n of ['list', 'channels', 'traffic']) $('#tab-' + n).hidden = n !== t;
+    for (const n of ['list', 'channels', 'map', 'traffic']) $('#tab-' + n).hidden = n !== t;
     hideTip(); render();
   };
   $('#scan').onclick = scan;
+  const map = window.initMap({
+    core: C, scan, waitForScan: async () => { if (S.scanning) await S.scanning; }, link: () => S.link, aps, esc, plural, time, bandLabel,
+    canExport: !bridge.share, storageKey: params.has('demo') ? 'mapa-demo' : 'mapa',
+  });
   $('#settings').onclick = () => bridge.openSettings();
   $('#q').oninput = $('#band').onchange = $('#group').onchange = renderList;
   document.querySelectorAll('#tab-list th').forEach((th) => {
@@ -318,11 +363,17 @@
     if (a) showTip(e, `${nameOf(a)}\n${a.bssid}\n${a.rssi} dBm, ${a.percent}%\nkanał ${a.channel}, ${a.width} MHz`); else hideTip();
   };
   $('#spectrum').onpointerleave = hideTip;
-  $('#detail').onclick = (e) => { if (e.target.closest('#close')) select(null); else pick(e); };
+  $('#detail').onclick = (e) => {
+    const a = aps.get(S.sel);
+    if (a && e.target.id === 'trustOn') { guard.trusted[a.bssid] = a.security; a.downgradedFrom = null; saveGuard(); return render(); }
+    if (a && e.target.id === 'trustOff') { delete guard.trusted[a.bssid]; saveGuard(); return render(); }
+    if (e.target.closest('#close')) select(null); else pick(e); };
   $('#chanBand').onclick = (e) => { const b = e.target.dataset.band; if (b) { S.chan = b; S.chanPicked = true; renderChannels(); } };
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.sel) select(null); });
   // Przycisk "wstecz" na Androidzie: true, gdy było co zamknąć.
   window.closeDetail = () => { if (!S.sel) return false; select(null); return true; };
+  $('#suspects').onclick = () => { S.onlyAlerts = !S.onlyAlerts; $('#suspects').setAttribute('aria-pressed', S.onlyAlerts); renderList(); };
+  $('#dangerShow').onclick = () => { if (S.link) select(C.normalizeMac(S.link.bssid)); };
   $('#csv').onclick = () => {
     const csv = C.toCsv(visible().sort(compare)), d = new Date();
     const name = 'wifi-' + [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].map((n) => String(n).padStart(2, '0')).join('-') + '.csv';
@@ -337,7 +388,7 @@
 
   $('#demo').hidden = !params.has('demo');
   (async function loop() {
-    if (($('#auto').checked && !document.hidden) || !S.lastScan) await scan();
+    if (($('#auto').checked && !document.hidden && S.tab !== 'map') || !S.lastScan) await scan();
     setTimeout(loop, interval);
   })();
   pollTraffic();

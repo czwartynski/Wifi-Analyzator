@@ -77,3 +77,10 @@ test('producent z dłuższego prefiksu', () => {
   assert.strictEqual(C.vendorOf('70:B3:D5:00:0F:FF', oui).name, 'Mała firma');
   assert.strictEqual(C.vendorOf('10:06:48:10:00:01', oui).name, null);
 });
+
+test('interpolacja mapy zasięgu', () => {
+  const p = [{ x: 0, y: 0, dbm: -40 }, { x: 1, y: 0, dbm: -80 }];
+  assert.deepStrictEqual(C.interpolate(p, 0, 0), { dbm: -40, dist: 0 });
+  assert.deepStrictEqual(C.interpolate(p, 0.5, 0), { dbm: -60, dist: 0.5 });
+  assert.ok(C.interpolate(p, 0.2, 0).dbm > -50);
+});

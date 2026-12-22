@@ -34,6 +34,14 @@ test('stany brzegowe interfejsu', async () => {
     await p.click('#scan');
     await p.waitForFunction(() => /nieudany/.test(document.querySelector('#status').textContent));
     assert.strictEqual(await p.locator('tr.ap:not(.stale)').count(), 0);
+    // Połączony nadajnik traci hasło: ostrzeżenie na każdej zakładce.
+    await p.evaluate(() => { window.T = { rx: 0 }; window.R = { networks: [{ ssid: 'Dom', bssid: '50:c7:bf:00:00:02', rssi: -50, freq: 2412, privacy: true, caps: '[WPA2-PSK-CCMP][ESS]' }], error: null }; });
+    await p.click('#scan'); await p.waitForFunction(() => /WPA2/.test(document.querySelector('#rows').innerText));
+    await p.waitForTimeout(1200); assert.ok(await p.locator('#danger').isHidden());
+    await p.evaluate(() => { window.R.networks[0].caps = '[ESS]'; }); await p.click('#scan');
+    await p.waitForSelector('#danger:not([hidden])'); await p.click('#dangerShow');
+    assert.match(await p.innerText('.why'), /zmieniły się z WPA2 na: Otwarta/);
+    await p.keyboard.press('Escape');
     await p.setViewportSize({ width: 1240, height: 800 });
     await p.focus('#csv'); await p.keyboard.press('Tab');
     assert.strictEqual(await p.evaluate(() => document.activeElement.closest('th') !== null), true);
