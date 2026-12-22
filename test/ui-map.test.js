@@ -12,7 +12,7 @@ test('mapa zasięgu', async () => {
   const url = 'file://' + path.join(__dirname, '../src/ui/index.html');
   await p.addInitScript(() => {
     window.POS = [0.2, 0.2]; window.scans = 0; window.mode = '';
-    window.wifi = { scanIntervalMs: 500, openSettings() {}, traffic: async () => ({ iface: 'x', rx: 1, tx: 1, link: { ssid: 'Dom', bssid: '50:c7:bf:00:00:01', txRate: 100 } }),
+    window.wifi = { scanIntervalMs: 500, openSettings() {}, networkInfo: async () => null, traffic: async () => ({ iface: 'x', rx: 1, tx: 1, link: { ssid: 'Dom', bssid: '50:c7:bf:00:00:01', txRate: 100 } }),
       scan: async () => {
         window.scans++;
         await new Promise((r) => setTimeout(r, 30));

@@ -29,6 +29,11 @@ module.exports = {
     const list = LAN.concat(checks++ ? [['192.168.1.57', '24:0a:c4:aa:bb:cc', null]] : []);
     return { error: null, gateway: '192.168.1.1', key: '50:C7:BF:12:4A:00', partial: false, devices: list.map(([ip, mac, name]) => ({ ip, mac, name, self: name === 'MacBook' })) };
   },
+  async networkInfo() { return { gateway: '192.168.1.1', gatewayMac: '50:C7:BF:12:4A:00', same: [], dns: ['192.168.1.1'] }; },
+  async routerCheck() {
+    await new Promise((r) => setTimeout(r, 300));
+    return { error: null, gateway: '192.168.1.1', ports: { 21: 'closed', 22: 'closed', 23: 'open', 80: 'open', 139: 'closed', 443: 'open', 445: 'open', 7547: 'closed', 8080: 'closed', 8443: 'closed' }, http: 'plain', upnp: true };
+  },
   async networkKey() { return '50:C7:BF:12:4A:00'; },
   async ping(target, count) {
     await new Promise((r) => setTimeout(r, 300));

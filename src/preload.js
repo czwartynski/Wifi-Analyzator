@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('wifi', {
   scan: () => ipcRenderer.invoke('scan'),
   traffic: () => ipcRenderer.invoke('traffic'),
   devices: () => ipcRenderer.invoke('devices'),
+  networkInfo: () => ipcRenderer.invoke('network-info'),
+  routerCheck: () => ipcRenderer.invoke('router-check'),
   networkKey: () => ipcRenderer.invoke('network-key'),
   ping: (target, count) => ipcRenderer.invoke('ping', target === 'router' ? 'router' : 'internet', Number(count)),
   setBackground: (on) => ipcRenderer.send('background', !!on),

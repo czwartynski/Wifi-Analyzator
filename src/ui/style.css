@@ -115,3 +115,4 @@ td .alert{display:table;margin:3px 0 0}
 #rep textarea{font:inherit;color:inherit;width:100%;margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);resize:vertical}#rep>label{margin-bottom:10px}
 dialog .checks{display:block;margin:0;max-height:190px;overflow:auto}dialog .checks label{display:flex;gap:8px;align-items:baseline;padding:4px 0;overflow-wrap:anywhere}dialog .checks input{width:auto;margin:0;flex:none}
 #rep .row{position:sticky;bottom:-20px;background:var(--bg);padding:12px 0;margin-bottom:-12px}#repMsg:empty{display:none}
+.find{padding:10px 14px;border-radius:6px;background:var(--panel);margin:0 0 8px}.find.high{background:var(--err-bg);color:var(--err-ink)}.find.medium{background:var(--warn-bg)}.find p{margin:4px 0;overflow-wrap:anywhere}.find button{margin-top:6px}#routerMsg:empty{display:none}

@@ -26,6 +26,7 @@
 </header>
 <div id="demo" class="note" hidden>Tryb przykładowy: poniższe sieci są zmyślone.</div>
 <div id="error" class="note error" role="alert" hidden><span></span><button id="settings">Otwórz ustawienia</button></div>
+<div id="shieldBar" class="note error" role="alert" hidden><span></span><button id="shieldShow">Pokaż</button></div>
 <div id="danger" class="note error" role="alert" hidden><span></span><button id="dangerShow">Pokaż powód</button></div>
 <main>
   <section id="tab-list">
@@ -92,6 +93,11 @@
     <div id="devTable" class="wide" hidden><table><thead><tr><th>Urządzenie</th><th>Adres IP</th><th>MAC</th><th>Widziane</th><th></th></tr></thead><tbody id="devRows"></tbody></table></div>
   </section>
   <section id="tab-alerts" hidden>
+    <h2>Twoje połączenie</h2><div id="shield"></div>
+    <h2>Router</h2>
+    <div class="filters"><button id="routerRun" class="primary">Sprawdź router</button><span class="muted">Szuka ryzykownych usług widocznych z Twojej sieci. Sprawdzaj tylko własny router albo za zgodą administratora.</span></div>
+    <p id="routerMsg" role="status"></p><div id="routerOut" hidden></div>
+    <h2>Praca w tle</h2>
     <p id="monitorBox"><label><input type="checkbox" id="monitor"> Pracuj w tle i wysyłaj powiadomienia</label><br><span class="muted">Po zamknięciu okna aplikacja zostaje przy zegarze i skanuje co minutę. Zamkniesz ją z menu tej ikony.</span></p>
     <p id="monitorNo" class="muted">Na Androidzie alerty działają tylko przy otwartej aplikacji, bo system nie pozwala na częste skanowanie w tle.</p>
     <h2>Pilnowane nadajniki</h2><div id="watched"></div>
@@ -140,6 +146,7 @@
 <script src="guard.js"></script>
 <script src="report.js"></script>
 <script src="watch.js"></script>
+<script src="shield.js"></script>
 <script src="tools.js"></script>
 <script src="map.js"></script>
 <script src="app.js"></script>

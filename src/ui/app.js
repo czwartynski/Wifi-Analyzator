@@ -328,6 +328,7 @@
       } else { S.last = null; samples.length = 0; }
       if (S.tab === 'traffic') renderTraffic();
       else if (before !== (S.link && S.link.bssid)) render();
+      if (before !== (S.link && S.link.bssid)) tools.guardLink();
     } catch (e) { /* kolejna próba za sekundę */ }
     setTimeout(pollTraffic, document.hidden ? 5000 : 1000);
   }

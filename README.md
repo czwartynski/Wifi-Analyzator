@@ -14,6 +14,14 @@ W zakładce „Mapa" wczytaj plan mieszkania (PNG lub JPG) albo użyj pustej sia
 - **Szukaj tego nadajnika:** wskaźnik i dźwięk przyspieszający wraz z mocą sygnału (przycisk w szczegółach).
 - **Kopia:** zapis i wczytanie wszystkich map oraz nazw urządzeń (zakładka Mapa). Plik zawiera plany pomieszczeń i adresy MAC, więc trzymaj go prywatnie.
 
+## Ochrona połączenia i router
+
+W zakładce Alerty aplikacja pilnuje sieci, z którą masz połączenie. Pierwsze połączenie zapamiętuje jako wzór, więc zmian sprzed instalacji nie wykryje.
+
+- **Podsłuch:** alert, gdy adres MAC routera się zmieni albo dzieli go inne urządzenie, oraz gdy pojawi się nowy serwer DNS (IPv4). Na Androidzie działa tylko sprawdzanie DNS.
+- **Strażnik połączenia:** sieć bez hasła, przestarzałe szyfrowanie, zabezpieczenia słabsze niż wcześniej i nieznany nadajnik znanej sieci. Dokładnej kopii adresu MAC i zabezpieczeń nie da się w ten sposób rozpoznać.
+- **Sprawdź router:** tylko po kliknięciu. Szuka Telnetu, panelu bez szyfrowania, UPnP, FTP, SSH, udostępniania plików i TR-069. Nie próbuje się logować i nie widzi, co router udostępnia do internetu.
+
 ## Raporty
 
 Przycisk „Raport" w zakładce Nadajniki zapisuje PDF o jednej lub wielu sieciach: nadajniki, moc, kanały, zabezpieczenia, ostrzeżenia i zalecenia. Można dołączyć mapy zasięgu, test połączenia, zajętość kanałów i listę urządzeń. Te same sieci można zapisać też jako CSV. Na Androidzie wybierz w oknie druku „Zapisz jako PDF".

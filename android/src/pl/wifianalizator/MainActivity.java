@@ -251,7 +251,7 @@ public class MainActivity extends Activity {
         new Thread() { @Override public void run() {
             JSONObject o;
             try {
-                o = target == null ? Lan.devices(dhcp, ssid) : Lan.ping("router".equals(target) ? Lan.gateway(dhcp) : "1.1.1.1", count);
+                o = "#info".equals(target) ? Lan.info(dhcp) : "#router".equals(target) ? Lan.routerCheck(dhcp) : target == null ? Lan.devices(dhcp, ssid) : Lan.ping("router".equals(target) ? Lan.gateway(dhcp) : "1.1.1.1", count);
             } catch (Exception e) {
                 o = new JSONObject();
                 try { o.put("error", "Nie udało się sprawdzić sieci.").put("devices", new JSONArray()).put("sent", 0).put("times", new JSONArray()); } catch (JSONException ignored) { }
@@ -291,6 +291,8 @@ public class MainActivity extends Activity {
             main.post(new Runnable() { @Override public void run() { openLocationSettings(); } });
         }
         @JavascriptInterface public void devices(int id) { work(id, null, 0); }
+        @JavascriptInterface public void networkInfo(int id) { work(id, "#info", 0); }
+        @JavascriptInterface public void routerCheck(int id) { work(id, "#router", 0); }
         @JavascriptInterface public void ping(int id, String target, int count) { work(id, target, Math.max(1, Math.min(30, count))); }
         @JavascriptInterface public void printReport(final String name, final String html) {
             main.post(new Runnable() { @Override public void run() { printHtml(name, html); } });

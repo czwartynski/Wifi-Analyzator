@@ -31,6 +31,8 @@ ipcMain.handle('settings', () => { if (api && api.settingsUrl) return shell.open
 const lan = demo ? require('./native/demo') : require('./native/lan');
 ipcMain.handle('devices', () => lan.devices().catch((e) => ({ devices: [], error: 'Sprawdzenie sieci się nie powiodło: ' + e.message })));
 ipcMain.handle('network-key', () => lan.networkKey().catch(() => null));
+ipcMain.handle('network-info', () => lan.networkInfo().catch(() => null));
+ipcMain.handle('router-check', () => lan.routerCheck().catch((e) => ({ error: 'Sprawdzenie routera się nie powiodło: ' + e.message })));
 ipcMain.handle('ping', (e, target, count) => lan.ping(target, count));
 
 ipcMain.handle('pdf', async (e, name, html) => {

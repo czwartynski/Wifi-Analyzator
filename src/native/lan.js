@@ -1,6 +1,6 @@
 'use strict';
 /* Urządzenia w sieci lokalnej i pomiar opóźnień (Windows i macOS, tylko narzędzia systemowe). */
-const os = require('os'), path = require('path'), dgram = require('dgram'), { Resolver } = require('dns').promises;
+const os = require('os'), path = require('path'), dgram = require('dgram'), net = require('net'), http = require('http'), { Resolver } = require('dns').promises;
 const { execFile } = require('child_process');
 
 const win = process.platform === 'win32';
@@ -100,6 +100,54 @@ async function networkKey() {
   return gw ? parseArp(await run(win ? sys('arp.exe') : '/usr/sbin/arp', win ? ['-a'] : ['-an'])).get(gw) || null : null;
 }
 
+/* Dane do ochrony połączenia: wyłącznie tablice systemu, nic nie wysyła. */
+async function networkInfo() {
+  const gw = await gateway();
+  if (!gw) return null; // brak sieci albo cały ruch idzie przez VPN
+  const arp = parseArp(await run(win ? sys('arp.exe') : '/usr/sbin/arp', win ? ['-a'] : ['-an'])), mac = arp.get(gw) || null;
+  let dns = [];
+  // Nowy Resolver za każdym razem czyta aktualne ustawienia systemu. IPv6 pomijamy, bo dostawcy często go zmieniają.
+  try { dns = new Resolver().getServers().filter(isIp).filter((ip) => !ip.startsWith('127.')); } catch (e) { /* bez DNS */ }
+  return { gateway: gw, gatewayMac: mac, same: mac ? [...arp].filter(([ip, m]) => m === mac && ip !== gw).map(([ip]) => ip) : [], dns };
+}
+
+const PORTS = [21, 22, 23, 80, 139, 443, 445, 7547, 8080, 8443];
+const isLocal = (ip) => /^(10|192\.168|169\.254|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(ip);
+const probe = (host, port) => new Promise((ok) => {
+  const s = net.connect({ host, port });
+  const end = (v) => { s.destroy(); ok(v); };
+  s.setTimeout(1500, () => end('silent'));
+  s.on('connect', () => end('open'));
+  s.on('error', (e) => end(e.code === 'ECONNREFUSED' ? 'closed' : e.code === 'EHOSTUNREACH' || e.code === 'EACCES' || e.code === 'EPERM' ? 'blocked' : 'silent'));
+});
+/* Jedno zapytanie o stronę główną panelu: szyfruje, przekierowuje czy nie? Treści nie czytamy. */
+const panel = (host, port) => new Promise((ok) => {
+  const r = http.get({ host, port, path: '/', timeout: 3000, agent: false }, (res) => {
+    res.destroy();
+    ok(res.statusCode >= 300 && res.statusCode < 400 && /^https:/i.test(res.headers.location || '') ? 'redirect' : 'plain');
+  });
+  r.on('timeout', () => r.destroy()); r.on('error', () => ok(null));
+});
+const upnp = (host) => new Promise((ok) => {
+  const s = dgram.createSocket('udp4'), end = (v) => { clearTimeout(t); try { s.close(); } catch (e) { /* zamknięte */ } ok(v); };
+  const t = setTimeout(() => end(false), 2500);
+  s.on('error', () => end(false));
+  s.on('message', (m, from) => { if (from.address === host && /InternetGatewayDevice/i.test(m.toString('latin1'))) end(true); });
+  for (const to of [host, '239.255.255.250']) {
+    s.send(`M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 1\r\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n`, 1900, to, () => {});
+  }
+});
+async function routerCheck(host) {
+  const gw = host || await gateway();
+  if (!gw) return { error: 'Nie znaleziono routera. Połącz się z siecią i wyłącz VPN na czas sprawdzania.' };
+  if (!isLocal(gw) && !host) return { error: 'Adres routera nie należy do sieci lokalnej, więc go nie sprawdzam.' };
+  const [states, up] = await Promise.all([Promise.all(PORTS.map((p) => probe(gw, p))), upnp(gw)]);
+  if (states.every((s) => s === 'blocked')) return { error: win ? 'System zablokował połączenie z routerem.' : 'macOS blokuje dostęp do sieci lokalnej. Włącz „WiFi Analizator” w Ustawieniach systemowych → Prywatność i ochrona → Sieć lokalna.' };
+  const ports = Object.fromEntries(PORTS.map((p, i) => [p, states[i] === 'blocked' ? 'silent' : states[i]]));
+  const plain = await Promise.all([80, 8080].filter((p) => ports[p] === 'open').map((p) => panel(gw, p)));
+  return { error: null, gateway: gw, ports, http: plain.includes('plain') ? 'plain' : plain.includes('redirect') ? 'redirect' : null, upnp: up };
+}
+
 const INTERNET = '1.1.1.1';
 async function ping(target, count) {
   const n = Math.max(1, Math.min(30, Number(count) || 20)), host = target === 'router' ? await gateway() : INTERNET;
@@ -109,4 +157,4 @@ async function ping(target, count) {
   return { host, ...parsePing(text, n) };
 }
 
-module.exports = { devices, networkKey, ping, parseArp, parseGateway, parsePing, hostsOf, ownAddress };
+module.exports = { devices, networkKey, networkInfo, routerCheck, ping, parseArp, parseGateway, parsePing, hostsOf, ownAddress };

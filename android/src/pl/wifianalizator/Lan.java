@@ -75,6 +75,90 @@ final class Lan {
         return o.put("error", JSONObject.NULL).put("gateway", gw).put("key", gw + "|" + ssid).put("partial", false);
     }
 
+    /** Router i DNS z ustawień połączenia. MAC routera jest na Androidzie niedostępny. */
+    static JSONObject info(DhcpInfo d) throws JSONException {
+        String gw = gateway(d);
+        JSONArray dns = new JSONArray();
+        if (d != null) for (int v : new int[] {d.dns1, d.dns2}) if (v != 0) dns.put(ip(v));
+        return new JSONObject().put("gateway", gw == null ? JSONObject.NULL : gw).put("gatewayMac", JSONObject.NULL).put("same", new JSONArray()).put("dns", dns);
+    }
+
+    private static final int[] PORTS = {21, 22, 23, 80, 139, 443, 445, 7547, 8080, 8443};
+
+    static JSONObject routerCheck(DhcpInfo d) throws Exception {
+        String gw = gateway(d);
+        JSONObject o = new JSONObject();
+        if (gw == null) return o.put("error", "Brak połączenia z siecią Wi-Fi.");
+        if (!InetAddress.getByName(gw).isSiteLocalAddress()) return o.put("error", "Adres routera nie należy do sieci lokalnej, więc go nie sprawdzam.");
+        return check(gw, PORTS);
+    }
+
+    static JSONObject check(final String gw, int[] ports) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(ports.length + 1);
+        List<Future<String>> jobs = new ArrayList<Future<String>>();
+        for (final int port : ports) jobs.add(pool.submit(new Callable<String>() { @Override public String call() { return probe(gw, port); } }));
+        Future<Boolean> up = pool.submit(new Callable<Boolean>() { @Override public Boolean call() { return upnp(gw); } });
+        pool.shutdown();
+        JSONObject states = new JSONObject();
+        String http = null;
+        for (int i = 0; i < ports.length; i++) {
+            String s = jobs.get(i).get();
+            states.put(String.valueOf(ports[i]), s);
+            if (!s.equals("open") || (ports[i] != 80 && ports[i] != 8080)) continue;
+            String p = panel(gw, ports[i]);
+            if ("plain".equals(p) || http == null) http = p;
+        }
+        return new JSONObject().put("error", JSONObject.NULL).put("gateway", gw).put("ports", states).put("http", http == null ? JSONObject.NULL : http).put("upnp", up.get().booleanValue());
+    }
+
+    private static String probe(String host, int port) {
+        java.net.Socket s = new java.net.Socket();
+        try {
+            s.connect(new java.net.InetSocketAddress(host, port), 1500);
+            return "open";
+        } catch (java.net.ConnectException e) {
+            return String.valueOf(e.getMessage()).contains("ECONNREFUSED") || String.valueOf(e.getMessage()).contains("refused") ? "closed" : "silent";
+        } catch (Exception e) { return "silent";
+        } finally { try { s.close(); } catch (Exception ignored) { } }
+    }
+
+    /** Jedno zapytanie zwykłym gniazdem, bo Android blokuje HTTP w bibliotekach systemowych. */
+    static String panel(String host, int port) {
+        java.net.Socket s = new java.net.Socket();
+        try {
+            s.connect(new java.net.InetSocketAddress(host, port), 1500);
+            s.setSoTimeout(3000);
+            s.getOutputStream().write(("GET / HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n").getBytes("US-ASCII"));
+            byte[] b = new byte[4096];
+            int n = 0;
+            String head = "";
+            for (int k; n < b.length && !head.contains("\r\n\r\n") && (k = s.getInputStream().read(b, n, b.length - n)) > 0;) { n += k; head = new String(b, 0, n, "ISO-8859-1"); }
+            if (!head.startsWith("HTTP/")) return null;
+            return Pattern.compile("^HTTP/\\S+ 3\\d\\d.*^location:\\s*https:", Pattern.CASE_INSENSITIVE | Pattern.DOTALL | Pattern.MULTILINE).matcher(head.split("\r\n\r\n")[0]).find() ? "redirect" : "plain";
+        } catch (Exception e) { return null;
+        } finally { try { s.close(); } catch (Exception ignored) { } }
+    }
+
+    private static boolean upnp(String host) {
+        DatagramSocket s = null;
+        try {
+            byte[] q = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n".getBytes("US-ASCII");
+            s = new DatagramSocket();
+            for (String to : new String[] {host, "239.255.255.250"}) {
+                try { s.send(new DatagramPacket(q, q.length, InetAddress.getByName(to), 1900)); } catch (Exception ignored) { }
+            }
+            long end = System.currentTimeMillis() + 2500;
+            for (long left; (left = end - System.currentTimeMillis()) > 0;) {
+                s.setSoTimeout((int) left);
+                DatagramPacket r = new DatagramPacket(new byte[2000], 2000);
+                s.receive(r);
+                if (host.equals(r.getAddress().getHostAddress()) && new String(r.getData(), 0, r.getLength(), "ISO-8859-1").contains("InternetGatewayDevice")) return true;
+            }
+        } catch (Exception ignored) {
+        } finally { if (s != null) s.close(); }
+        return false;
+    }
+
     /** Pyta o nazwę samo urządzenie (mDNS) albo router; nigdy zewnętrzny serwer. */
     private static String name(String host, String server, int port) {
         DatagramSocket s = null;

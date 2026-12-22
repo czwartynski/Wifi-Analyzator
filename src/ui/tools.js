@@ -42,6 +42,7 @@ window.initTools = (ctx) => {
       reported.add(k);
       event('Możliwa podróbka sieci', `„${nameOf(a)}” (${a.bssid}). ${a.alert.reasons[0]}`, a.bssid);
     }
+    guardLink();
     if (r.error || r.stale) return; // nieudany skan nie znaczy, że nadajnik zniknął
     for (const e of presence(seen, Object.keys(alerts.watch))) {
       event(e.type === 'gone' ? 'Nadajnik zniknął' : 'Nadajnik wrócił', `„${alerts.watch[e.mac]}” (${e.mac}) ${e.type === 'gone' ? 'przestał nadawać lub wyszedł z zasięgu.' : 'znowu nadaje.'}`, e.mac);
@@ -57,6 +58,64 @@ window.initTools = (ctx) => {
     if (alerts.watch[a.bssid]) delete alerts.watch[a.bssid]; else alerts.watch[a.bssid] = nameOf(a);
     saveAlerts(); render();
   }
+
+  // ---------- Ochrona połączenia ----------
+  const Sh = window.WifiShield, mem = load('polaczenie', Sh.empty());
+  const told = new Set();
+  let findings = [], netInfo = null, shielding = null, router = null, routerBusy = false;
+  function linkedAp() {
+    const l = ctx.link(), a = l && aps.get(C.normalizeMac(l.bssid));
+    return a ? { ssid: l.ssid || a.ssid, bssid: a.bssid, security: a.security, wps: a.wps, rank: window.WifiGuard.rank(a.security), suspicious: !!(a.alert && a.alert.level === 'high') } : null;
+  }
+  // Czyta tylko dane systemu, więc może działać po każdym skanie. Trwające sprawdzenie nie jest dublowane.
+  function guardLink() { shielding = shielding || checkShield().finally(() => { shielding = null; }); return shielding; }
+  async function checkShield() {
+    const before = linkedAp(), info = await bridge.networkInfo().catch(() => null), ap = linkedAp();
+    if ((before && before.bssid) !== (ap && ap.bssid)) return; // przełączenie w trakcie: dane z dwóch sieci
+    netInfo = info;
+    const dev = (current && nets[current] && nets[current].dev) || {};
+    const nameOfIp = (ip) => { const d = Object.values(dev).find((x) => x.ip === ip); return d && (d.name || d.host); };
+    const was = JSON.stringify(mem);
+    findings = ap ? [
+      ...Sh.checkLink(mem, ap).map((f) => ({ ...f, kind: 'link' })),
+      ...(ap.suspicious ? [] : Sh.checkNet(mem, ap.bssid, info, nameOfIp)).map((f) => ({ ...f, kind: f.id.startsWith('dns|') ? 'dns' : 'router' })),
+    ] : [];
+    if (JSON.stringify(mem) !== was) store('polaczenie', mem);
+    for (const f of findings) if (!told.has(f.id)) { told.add(f.id); event(f.title, f.text + ' ' + f.fix, f.kind === 'link' ? ap.bssid : null); }
+    renderShield();
+  }
+  const finding = (f, extra = '') => `<div class="find ${f.level}"><b>${esc({ high: 'Ważne', medium: 'Do sprawdzenia', low: 'Informacja' }[f.level])}: ${esc(f.title)}</b>${f.text ? `<p>${esc(f.text)}</p>` : ''}<p>${esc(f.fix)}</p>${extra}</div>`;
+  function renderShield() {
+    const high = findings.find((f) => f.level === 'high');
+    $('#shieldBar').hidden = !high;
+    if (high) $('#shieldBar span').textContent = high.title + '. ' + high.fix;
+    if (ctx.tab() !== 'alerts') return;
+    const ap = linkedAp(), l = ctx.link();
+    const dns = netInfo && netInfo.dns.length ? netInfo.dns.map((ip) => `${ip} (${Sh.dnsName(ip, netInfo.gateway)})`).join(', ') : 'nieznany';
+    patch($('#shield'), !l ? '<p class="muted">Brak połączenia z siecią Wi-Fi.</p>' : !ap ? '<p class="muted">Sprawdzę połączenie po najbliższym skanie.</p>'
+      : (findings.length ? findings.map((f) => finding(f, `<button data-accept="${f.kind}">To w porządku, zapamiętaj</button>`)).join('') : ap.suspicious ? '<p>Ten nadajnik wygląda na podróbkę. Szczegóły są w zakładce Nadajniki.</p>' : `<p>✓ Nie widzę nic podejrzanego w połączeniu z siecią „${esc(ap.ssid)}”.</p>`)
+        + `<p class="muted">Zabezpieczenia: ${esc(ap.security)}. Router: ${netInfo ? esc(netInfo.gateway + (netInfo.gatewayMac ? ', ' + netInfo.gatewayMac : '')) : 'nieznany, możliwe że działa VPN'}. DNS: ${esc(dns)}.</p>`);
+  }
+  $('#shield').onclick = (e) => {
+    const kind = e.target.dataset.accept, ap = linkedAp();
+    if (!kind || !ap) return;
+    if (kind === 'link') Sh.acceptLink(mem, ap); else Sh.acceptNet(mem, ap.bssid, netInfo, kind);
+    store('polaczenie', mem); guardLink();
+  };
+  $('#shieldShow').onclick = () => document.querySelector('[data-tab=alerts]').click();
+  $('#routerRun').onclick = async () => {
+    if (routerBusy) return;
+    routerBusy = true; $('#routerRun').disabled = true; $('#routerRun').textContent = 'Sprawdzam…'; $('#routerMsg').textContent = '';
+    let r;
+    try { r = await bridge.routerCheck(); } catch (e) { r = { error: 'Sprawdzenie routera się nie powiodło: ' + e.message }; }
+    routerBusy = false; $('#routerRun').disabled = false; $('#routerRun').textContent = 'Sprawdź router';
+    router = r.error ? null : { ...Sh.routerReport(r, linkedAp()), gateway: r.gateway, t: Date.now() };
+    $('#routerOut').hidden = !router;
+    if (!router) { $('#routerMsg').textContent = r.error; return; }
+    if (!router.answered) { $('#routerOut').hidden = true; $('#routerMsg').textContent = `Router ${r.gateway} nie odpowiedział na żadne zapytanie, więc nie da się go ocenić.`; return; }
+    $('#routerOut').innerHTML = (router.bad.length ? router.bad.map((f) => finding(f)).join('') : '<p>✓ Nie znalazłem ryzykownych usług.</p>')
+      + `<p>W porządku: ${esc(router.ok.join(', ') || 'brak')}.</p><p class="muted">Router ${esc(router.gateway)}, sprawdzony ${when(router.t)}. Aplikacja nie widzi, co router udostępnia do internetu, ani czy ma domyślne hasło. Sprawdź w jego panelu: własne hasło administratora, aktualne oprogramowanie i wyłączone zarządzanie z internetu.</p>`;
+  };
 
   $('#monitorBox').hidden = !canMonitor; $('#monitorNo').hidden = canMonitor;
   $('#monitor').onchange = (e) => { alerts.on = e.target.checked; saveAlerts(); bridge.setBackground(alerts.on); };
@@ -246,7 +305,7 @@ window.initTools = (ctx) => {
       };
     },
     afterScan, detailButtons, detailAction, closeFinder, openAlerts,
-    render: () => { renderAlerts(); renderDevices(); },
+    guardLink, render: () => { renderAlerts(); renderShield(); renderDevices(); },
     monitoring: () => alerts.on && canMonitor, finding: () => !!find,
   };
 };
