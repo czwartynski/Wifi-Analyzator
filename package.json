@@ -1,0 +1,28 @@
+{
+  "name": "wifi-analizator",
+  "version": "1.0.0",
+  "description": "Skaner nadajników Wi-Fi: SSID, MAC, moc, częstotliwość",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "demo": "electron . --demo",
+    "test": "node --test test/core.test.js test/macos.test.js",
+    "test:ui": "node --test test/ui.test.js test/ui-states.test.js",
+    "oui": "node scripts/build-oui.js",
+    "icons": "node scripts/build-icons.js",
+    "prepare-natives": "npm i --no-save --force @koromix/koffi-win32-x64@3.5.1 @koromix/koffi-darwin-x64@3.5.1 @koromix/koffi-darwin-arm64@3.5.1",
+    "build:desktop": "node scripts/build-desktop.js",
+    "build:android": "scripts/build-android.sh"
+  },
+  "dependencies": {
+    "koffi": "^3.5.1"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.2",
+    "oui-data": "^2.1.86",
+    "playwright-core": "^1.66.1"
+  },
+  "productName": "WiFi Analizator",
+  "private": true
+}

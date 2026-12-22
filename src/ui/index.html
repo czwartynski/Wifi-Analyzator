@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:">
+<title>WiFi Analizator</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>WiFi Analizator</h1>
+  <nav role="tablist">
+    <button role="tab" data-tab="list" aria-selected="true">Nadajniki</button>
+    <button role="tab" data-tab="channels" aria-selected="false">Kanały</button>
+    <button role="tab" data-tab="traffic" aria-selected="false">Ruch</button>
+  </nav>
+  <div class="scanbox">
+    <span id="status" role="status"></span>
+    <label><input type="checkbox" id="auto" checked> Auto</label>
+    <button id="scan" class="primary">Skanuj</button>
+  </div>
+</header>
+<div id="demo" class="note" hidden>Tryb przykładowy: poniższe sieci są zmyślone.</div>
+<div id="error" class="note error" role="alert" hidden><span></span><button id="settings">Otwórz ustawienia</button></div>
+<main>
+  <section id="tab-list">
+    <div class="filters">
+      <input type="search" id="q" placeholder="Szukaj nazwy, MAC lub producenta" aria-label="Szukaj">
+      <select id="band" aria-label="Pasmo">
+        <option value="">Wszystkie pasma</option><option value="2.4">2,4 GHz</option><option value="5">5 GHz</option><option value="6">6 GHz</option>
+      </select>
+      <select id="sort" aria-label="Sortowanie">
+        <option value="percent">Od najsilniejszego</option><option value="ssid">Według nazwy</option><option value="bssid">Według MAC</option><option value="freq">Według częstotliwości</option><option value="security">Według zabezpieczeń</option>
+      </select>
+      <label><input type="checkbox" id="group" checked> Grupuj po nazwie</label>
+      <button id="csv">Eksport CSV</button>
+    </div>
+    <table>
+      <thead><tr>
+        <th data-sort="ssid"><button>Nazwa (SSID)</button></th><th data-sort="bssid"><button>MAC nadajnika</button></th><th data-sort="percent"><button>Sygnał</button></th>
+        <th data-sort="rssi" class="num"><button>Moc</button></th><th data-sort="freq" class="num"><button>Częstotliwość</button></th><th data-sort="channel" class="num"><button>Kanał</button></th><th data-sort="security"><button>Zabezpieczenia</button></th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="empty" class="muted"></p>
+  </section>
+  <section id="tab-channels" hidden>
+    <div class="filters" id="chanBand"></div>
+    <p id="advice"></p>
+    <div id="spectrum" class="chart"></div>
+    <p class="muted">Szerokość kształtu to zajmowane pasmo, wysokość to moc sygnału. Najedź na kształt lub go dotknij, aby zobaczyć szczegóły. Te same dane w tabeli są w zakładce Nadajniki.</p>
+  </section>
+  <section id="tab-traffic" hidden>
+    <div class="tiles" id="tiles"></div>
+    <div class="chart" id="trafficChart"></div>
+    <h2>Obciążenie nadajników</h2>
+    <p class="muted">Dane rozgłaszane przez same routery. Pojawiają się tylko tam, gdzie router je podaje.</p>
+    <table><thead><tr><th>Nazwa (SSID)</th><th>MAC nadajnika</th><th class="num">Kanał</th><th class="num">Urządzenia</th><th class="num">Zajętość kanału</th></tr></thead><tbody id="load"></tbody></table>
+    <p class="muted">Aplikacja mierzy ilość danych tego urządzenia. Nie podsłuchuje treści ani ruchu innych osób.</p>
+  </section>
+  <aside id="detail" hidden aria-label="Szczegóły nadajnika"></aside>
+</main>
+<div id="tip" hidden></div>
+<script src="oui.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
